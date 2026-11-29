@@ -306,6 +306,7 @@
           <span>비밀번호</span>
           <input type="password" bind:value={guestPw} maxlength="64" autocomplete="new-password" />
         </label>
+        <small class="guest-note">수정·삭제할 때 본인 확인을 위해 이름과 비밀번호가 필요하며, 확인 후 30분 동안 수정·삭제할 수 있습니다.</small>
       </div>
     {/if}
     <label class="field">
@@ -381,6 +382,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: 0 16px;
+  }
+  .guest-note {
+    grid-column: 1 / -1;
+    margin: -10px 0 18px;
+    color: var(--color-muted);
   }
   .ts:empty {
     display: none;
