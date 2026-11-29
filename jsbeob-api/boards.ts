@@ -99,16 +99,23 @@ export function canSeePostIn(b, authorId, u) {
   return !!u && u.id === authorId;
 }
 /**
- * 글마다 비공개(2026-11-21) — 비공개 글의 제목·본문·닉네임·답변은 글쓴이와 관리자만 본다.
+ * 비공개 글을 운영진(LEVEL.STAFF) 이상도 보고 답하는 게시판 — 문의(회원 비공개·비회원 문의 모두) (2026-11-29 오너 결정).
+ * 보기·답글만이다. 수정·삭제·공개 전환과 숨김·대기 글 권한은 그대로 관리자 기준.
  */
-export function canSeePrivatePost(authorId, u) {
-  return isAdmin(u) || (!!u && u.id === authorId);
+export const STAFF_PRIVATE_BOARDS = new Set(["help"]);
+/**
+ * 글마다 비공개(2026-11-21) — 비공개 글의 제목·본문·닉네임·답변은 글쓴이와 관리자만 본다.
+ * board 를 주면 STAFF_PRIVATE_BOARDS 게시판은 운영진 이상도 본다. 숨김·대기 글 검사에는 board 를 주지 않는다.
+ */
+export function canSeePrivatePost(authorId, u, board = null) {
+  if (isAdmin(u) || (!!u && u.id === authorId)) return true;
+  return !!board && STAFF_PRIVATE_BOARDS.has(board) && !!u && (u.level ?? 0) >= LEVEL.STAFF;
 }
 /**
  * 비공개 글 가리기(목록용) — 볼 수 없는 사람에게는 '비공개' 표시와 등록일시만 남긴다. shapePost 결과를 그 자리에서 고친다.
  */
 export function maskPrivatePost(post, u) {
-  if (!post?.is_private || canSeePrivatePost(post.author_id, u)) return post;
+  if (!post?.is_private || canSeePrivatePost(post.author_id, u, post.board)) return post;
   post.title = "";
   post.locked = true;
   post.attachments = [];

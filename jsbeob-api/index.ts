@@ -34,7 +34,7 @@ export interface Env {
 // 복원: 2026-11-01 배포본(jsbeob-api-preview) 번들에서 복원. 원본 TS 타입 정보는 번들에서 사라져
 // 대부분 생략되었다(tsconfig strict:false). 동작은 배포본과 같다.
 import { LEVEL, LEVELS } from "../src/data/levels";
-import { GUEST_LEVEL, OFFICIAL_AUTHOR, POST_BLOCK_TYPES, PRIVATE_BOARDS_SQL, blockPermissionError, maskOfficialAuthor, maskPrivatePost, canSeePrivatePost, canSetPrivate, canCommentIn, canCreateIn, canDeleteIn, canEditIn, canReadBoard, canSeePostIn, getBoard, invalidateBoards, loadBoards, shapeBoard } from "./boards";
+import { GUEST_LEVEL, OFFICIAL_AUTHOR, POST_BLOCK_TYPES, PRIVATE_BOARDS_SQL, STAFF_PRIVATE_BOARDS, blockPermissionError, maskOfficialAuthor, maskPrivatePost, canSeePrivatePost, canSetPrivate, canCommentIn, canCreateIn, canDeleteIn, canEditIn, canReadBoard, canSeePostIn, getBoard, invalidateBoards, loadBoards, shapeBoard } from "./boards";
 import { LIBRARY_BOARD, handleLibrary, normLibraryPostFields } from "./library";
 import { BlockError, allKeys, allPointIds, blocksForEditor, imageItems, normalizeBlocks, parseStoredBlocks, plainFromBlocks, resolveBlocks, s } from "./blocks";
 import { handleContent, mediaUrl, refIndexStmts, renderRowBlocks, siteHosts } from "./content";
@@ -99,7 +99,7 @@ export default {
         requestUser: (r) => requestUser(r, env),
         canSeePost: async (p, u) => {
           const b = await getBoard(env.DB, p.board);
-          return canSeePostIn(b, p.author_id, u) && (p.is_private !== 1 || canSeePrivatePost(p.author_id, u));
+          return canSeePostIn(b, p.author_id, u) && (p.is_private !== 1 || canSeePrivatePost(p.author_id, u, p.board));
         }
       });
       if (reportRes) return reportRes;
@@ -992,8 +992,8 @@ async function listComments(req, env) {
     const cv = await viewerOf(req, env);
     if (!(await canSeePost(env, tp.board, tp.author_id, cv))) return json({ error: "not found" }, 404);
     if ((tp.status === "hidden" || tp.status === "pending") && !canSeePrivatePost(tp.author_id, cv)) return json({ error: "not found" }, 404);
-    // 비공개 글의 답변은 글쓴이·관리자만 (비회원 글은 비밀번호로 연 사람도)
-    if (tp.is_private === 1 && !canSeePrivatePost(tp.author_id, cv) && !(tp.author_id === GUEST_AUTHOR && (await hasGuestPass(req, env, targetId)))) {
+    // 비공개 글의 답변은 글쓴이·관리자만 (비회원 글은 비밀번호로 연 사람도, 문의 게시판은 운영진도)
+    if (tp.is_private === 1 && !canSeePrivatePost(tp.author_id, cv, tp.board) && !(tp.author_id === GUEST_AUTHOR && (await hasGuestPass(req, env, targetId)))) {
       return json({ error: "비공개 글입니다", private: true }, 403);
     }
   }
@@ -1085,7 +1085,7 @@ async function createComment(req, env) {
     const cu = { id: uid, level: u.level ?? 0 };
     if (!canSeePostIn(tb, tp.author_id, cu)) return json({ error: "not found" }, 404);
     if ((tp.status === "hidden" || tp.status === "pending") && !canSeePrivatePost(tp.author_id, cu)) return json({ error: "not found" }, 404);
-    if (tp.is_private === 1 && !canSeePrivatePost(tp.author_id, cu)) return json({ error: "비공개 글입니다", private: true }, 403);
+    if (tp.is_private === 1 && !canSeePrivatePost(tp.author_id, cu, tp.board)) return json({ error: "비공개 글입니다", private: true }, 403);
     if (!canCommentIn(tb, cu)) return json({ error: "이 게시판에는 댓글을 쓸 수 없습니다" }, 403);
   }
   // 페이지 피드(자료 글·장소 댓글)는 쓰지 않는다 (2026-11-21 운영 결정) — 교인 이야기는 도생광장 오리알터에서.
@@ -2373,10 +2373,11 @@ async function listPosts(req, env) {
     where.push("p.author_id=?");
     binds.push(author);
   }
-  // 비공개 글은 검색·글쓴이 모아 보기로 찾을 수 없게(제목·본문·글쓴이가 드러나므로) — 본인·관리자 빼고
+  // 비공개 글은 검색·글쓴이 모아 보기로 찾을 수 없게(제목·본문·글쓴이가 드러나므로) — 본인·관리자 빼고(문의 게시판은 운영진도 볼 수 있으므로 찾게)
   if ((qs.length || author) && (viewer?.level ?? GUEST_LEVEL) < LEVEL.ADMIN) {
-    where.push("(p.is_private = 0 OR p.author_id = ?)");
-    binds.push(viewer?.id ?? "");
+    const staffBoards = (viewer?.level ?? GUEST_LEVEL) >= LEVEL.STAFF ? [...STAFF_PRIVATE_BOARDS] : [];
+    where.push(`(p.is_private = 0 OR p.author_id = ?${staffBoards.length ? ` OR p.board IN (${staffBoards.map(() => "?").join(",")})` : ""})`);
+    binds.push(viewer?.id ?? "", ...staffBoards);
   }
   if (hasImage) where.push("p.cover_image IS NOT NULL");
   for (const t of qs) {
@@ -2643,8 +2644,8 @@ async function getPost(req, env, id) {
   if (!canSeePostIn(rb, r.author_uid, viewer)) {
     return json({ error: "not found" }, 404);
   }
-  // 비공개 글 — 글쓴이·관리자가 아니면 내용 없이 '비공개' 표시와 등록일시만
-  if (r.is_private === 1 && !guestOk && !canSeePrivatePost(r.author_uid, viewer)) {
+  // 비공개 글 — 글쓴이·관리자(문의 게시판은 운영진도)가 아니면 내용 없이 '비공개' 표시와 등록일시만
+  if (r.is_private === 1 && !guestOk && !canSeePrivatePost(r.author_uid, viewer, r.board)) {
     return json(
       {
         error: "비공개 글입니다",
