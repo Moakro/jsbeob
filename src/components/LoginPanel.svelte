@@ -33,7 +33,13 @@
   <a class="legacy" href="/legacy/"
     >{#if SHOW_OLD_BADGE}<span class="old-badge" aria-hidden="true">OLD</span>{/if}옛 홈페이지 보관함</a
   >
-  <a class="help" href="/community/help/write/">문의하기</a>
+  <a class="help" href="/community/help/write/"
+    ><!-- Material Symbols Outlined "chat" --><svg viewBox="0 -960 960 960" aria-hidden="true"
+      ><path
+        d="M240-400h320v-80H240v80Zm0-120h480v-80H240v80Zm0-120h480v-80H240v80ZM80-80v-720q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240L80-80Zm126-240h594v-480H160v525l46-45Zm-46 0v-480 480Z"
+      /></svg
+    >문의하기</a
+  >
 </div>
 
 <style>
@@ -103,8 +109,16 @@
   }
   .help {
     align-self: center;
+    display: inline-flex;
+    align-items: center;
     font-size: 0.88rem;
     color: var(--color-muted);
+  }
+  .help svg {
+    width: 1.15em;
+    height: 1.15em;
+    margin-right: 6px;
+    fill: currentColor;
   }
   .legacy :global(.old-badge) {
     margin-right: 6px;
