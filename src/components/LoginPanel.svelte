@@ -118,7 +118,8 @@
     width: 1.15em;
     height: 1.15em;
     margin-right: 6px;
-    fill: currentColor;
+    /* 아이콘만 위 OLD 배지와 같은 색 (2026-11-29 오너 지시) */
+    fill: var(--color-primary);
   }
   .legacy :global(.old-badge) {
     margin-right: 6px;
