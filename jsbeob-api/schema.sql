@@ -39,7 +39,7 @@ CREATE TABLE posts (
   status        TEXT NOT NULL DEFAULT 'published', -- published|hidden|deleted
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
-, body_blocks TEXT, series_id TEXT REFERENCES series(id), is_private INTEGER NOT NULL DEFAULT 0);  -- is_private: 2026-11-21 글마다 비공개
+, body_blocks TEXT, series_id TEXT REFERENCES series(id), is_private INTEGER NOT NULL DEFAULT 0, guest_name TEXT, guest_pw_hash TEXT);  -- is_private: 2026-11-21 글마다 비공개, guest_*: 2026-11-29 비회원 문의(글쓴이 'guest')
 CREATE TABLE comments (
   id                  TEXT PRIMARY KEY,                  -- UUID
   target_type         TEXT NOT NULL,
@@ -436,7 +436,7 @@ CREATE INDEX IF NOT EXISTS idx_verse_links_from ON verse_links (from_id, status)
 CREATE INDEX IF NOT EXISTS idx_verse_links_to ON verse_links (to_type, to_id, status);
 
 -- 게시판(콘텐츠 묶음) 설정 (2026-11-16, migrations/2026-11-16-boards.sql — 처음 게시판 4개 시드와
--- 이후 값 변경(2026-11-21-private-posts.sql, 2026-11-21-help-plain-editor.sql)은 그 파일들에)
+-- 이후 값 변경(2026-11-21-private-posts.sql, 2026-11-21-help-plain-editor.sql, 2026-11-29-guest-posts.sql — 비회원 계정 guest 포함)은 그 파일들에)
 CREATE TABLE IF NOT EXISTS boards (
   key           TEXT PRIMARY KEY,                -- 주소 이름(/community/<key>/) — 만든 뒤 바꾸지 않는다
   label         TEXT NOT NULL,
@@ -524,3 +524,11 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 CREATE INDEX IF NOT EXISTS idx_reports_open ON reports(status, target_type, target_id);
 CREATE INDEX IF NOT EXISTS idx_posts_author_board_created ON posts(author_id, board, created_at);
+
+-- 하루 단위 횟수 제한 (2026-11-29 비회원 문의)
+CREATE TABLE rate_limits (
+  key   TEXT NOT NULL,
+  day   TEXT NOT NULL,
+  n     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (key, day)
+);

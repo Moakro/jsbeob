@@ -9,6 +9,7 @@
   import SelectMenu from "../SelectMenu.svelte";
   import { fromApi, toApi, type EditBlock } from "../../lib/blocks";
   import { LIBRARY_BOARD, library } from "../../lib/library";
+  import { TURNSTILE_SITE_KEY, mountTurnstile } from "../../lib/turnstile";
 
   let {
     board,
@@ -42,10 +43,11 @@
   const hasNotice = $derived(!!cfg?.options?.notice && (me?.level ?? 0) >= LEVEL.ADMIN);
   let notice = $state(false);
   /** 글마다 비공개(options.private_posts, 새 글에만 — 등록 뒤에는 글 보기 상단에서 바꾼다). 기본 공개 */
-  const hasPrivate = $derived(!!cfg?.options?.private_posts && !editing);
+  const hasPrivate = $derived(!!cfg?.options?.private_posts && !editing && !!me);
   let isPrivate = $state(false);
   /** 일반 글쓰기 폼(options.plain_editor, 문의 등) — 블록 편집기 대신 글 상자 하나. 줄바꿈 그대로, 빈 줄로 문단 (2026-11-21) */
-  const plain = $derived(!!cfg?.options?.plain_editor);
+  // 비회원(guest_posts 게시판에서 로그인 안 함)도 글 상자 하나 — 서버가 비회원 글은 글 상자 본문만 받는다
+  const plain = $derived(!!cfg?.options?.plain_editor || (ready && !me && !!cfg?.options?.guest_posts));
   let text = $state("");
   let newSeries = $state("");
   let categories = $state<any[]>([]);
@@ -67,6 +69,33 @@
 
   let me = $state<MeUser | null>(null);
   let ready = $state(false);
+  // ── 비회원 문의 (2026-11-29) — options.guest_posts 게시판에서 로그인 안 한 사람은 이름·비밀번호로 쓴다(늘 비공개) ──
+  const guest = $derived(ready && !me && !editing && !!cfg?.options?.guest_posts && !!TURNSTILE_SITE_KEY);
+  /** 비회원 글을 비밀번호로 연 상태에서 수정 */
+  let guestAccess = $state(false);
+  let guestName = $state("");
+  let guestPw = $state("");
+  let tsEl = $state<HTMLElement | null>(null);
+  let tsToken = $state<string | null>(null);
+  let ts: { reset: () => void; remove: () => void } | null = null;
+  $effect(() => {
+    if (!guest || !tsEl) return;
+    let gone = false;
+    mountTurnstile(tsEl, (t) => (tsToken = t))
+      .then((w) => (gone ? w.remove() : (ts = w)))
+      .catch(() => (error = "자동 입력 방지 확인을 불러오지 못했습니다. 새로고침해 주세요."));
+    return () => {
+      gone = true;
+      ts?.remove();
+      ts = null;
+    };
+  });
+  /** 위젯 토큰을 잠깐 기다린다(보이지 않는 확인이 끝나기 전에 저장을 누른 경우) */
+  async function waitToken(ms = 15000) {
+    const t0 = Date.now();
+    while (!tsToken && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 200));
+    return tsToken;
+  }
   let title = $state("");
   let blocks = $state<EditBlock[]>([]);
   let saving = $state(false);
@@ -77,6 +106,7 @@
 
   const myLevel = $derived(me?.level ?? 0);
   const canWrite = $derived.by(() => {
+    if (guest || (editing && guestAccess)) return true;
     if (!me || !me.display_name || !cfg) return false;
     if (myLevel >= LEVEL.ADMIN) return true;
     if (editing) return (cfg.edit_own && me.id === authorId) || myLevel >= cfg.edit_level;
@@ -100,6 +130,7 @@
           const p = (await api.getPost(postId, false)).post as any;
           title = p.title;
           authorId = p.author_id ?? null;
+          guestAccess = !!p.guest_access;
           blocks = fromApi(p.blocks);
           text = p.body_md ?? "";
           if (isLibrary) {
@@ -152,6 +183,14 @@
         return;
       }
     }
+    if (guest && !guestName.trim()) {
+      error = "이름을 입력하세요.";
+      return;
+    }
+    if (guest && guestPw.length < 4) {
+      error = "비밀번호를 4자 이상 입력하세요.";
+      return;
+    }
     if (isLibrary && seriesId === "__new" && !newSeries.trim()) {
       error = "새 시리즈 이름을 입력하세요.";
       return;
@@ -174,6 +213,25 @@
         ...lib,
         ...(hasNotice ? { notice } : {}),
       };
+      if (guest) {
+        const token = await waitToken();
+        if (!token) throw new Error("자동 입력 방지 확인이 끝나지 않았습니다. 다시 저장해 주세요.");
+        leaving = true;
+        try {
+          const r = await api.createPost({
+            board,
+            ...input,
+            guest_name: guestName.trim(),
+            guest_password: guestPw,
+            turnstile_token: token,
+          });
+          window.location.href = postHref(board, r.id);
+        } catch (err) {
+          ts?.reset(); // 토큰은 한 번만 쓸 수 있다
+          throw err;
+        }
+        return;
+      }
       leaving = true;
       if (editing && postId) {
         await api.updatePost(postId, input);
@@ -206,12 +264,12 @@
 
 {#if !ready}
   <p class="state">불러오는 중…</p>
-{:else if !me}
+{:else if !me && !canWrite}
   <p class="state">글을 쓰려면 로그인하세요. <a href={`${boardBase(board, category)}/`}>← 돌아가기</a></p>
 {:else if !canWrite}
   <p class="state">
-    {me.display_name ? "이 게시판에 글을 쓸 권한이 없습니다." : "먼저 닉네임을 설정하세요."}
-    <a href={me.display_name ? `${boardBase(board, category)}/` : "/account/nickname/"}>이동</a>
+    {me?.display_name ? "이 게시판에 글을 쓸 권한이 없습니다." : "먼저 닉네임을 설정하세요."}
+    <a href={me?.display_name ? `${boardBase(board, category)}/` : "/account/nickname/"}>이동</a>
   </p>
 {:else}
   <form class="editor" onsubmit={save}>
@@ -238,6 +296,18 @@
         </div>
       </div>
     {/if}
+    {#if guest}
+      <div class="guest-fields">
+        <label class="field">
+          <span>이름</span>
+          <input bind:value={guestName} maxlength="20" autocomplete="name" />
+        </label>
+        <label class="field">
+          <span>비밀번호</span>
+          <input type="password" bind:value={guestPw} maxlength="64" autocomplete="new-password" />
+        </label>
+      </div>
+    {/if}
     <label class="field">
       <span>제목</span>
       <input bind:value={title} maxlength="200" placeholder="제목" />
@@ -261,6 +331,7 @@
         <BlockEditor mode="member" allowed={cfg?.blocks ?? {}} level={myLevel} bind:blocks />
       {/if}
     </div>
+    {#if guest}<div class="ts" bind:this={tsEl}></div>{/if}
     {#if error}<p class="err">{error}</p>{/if}
     <div class="buttons">
       <a class="btn btn-ghost" href={cancelHref}>취소</a>
@@ -305,6 +376,14 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 0 16px;
+  }
+  .guest-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 0 16px;
+  }
+  .ts:empty {
+    display: none;
   }
   .new-series {
     margin-top: 8px;

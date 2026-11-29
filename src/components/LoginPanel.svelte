@@ -33,6 +33,7 @@
   <a class="legacy" href="/legacy/"
     >{#if SHOW_OLD_BADGE}<span class="old-badge" aria-hidden="true">OLD</span>{/if}옛 홈페이지 보관함</a
   >
+  <a class="help" href="/community/help/write/">문의하기</a>
 </div>
 
 <style>
@@ -96,8 +97,14 @@
     font-size: 0.88rem;
     color: var(--color-muted);
   }
-  .legacy:hover {
+  .legacy:hover,
+  .help:hover {
     color: var(--color-primary);
+  }
+  .help {
+    align-self: center;
+    font-size: 0.88rem;
+    color: var(--color-muted);
   }
   .legacy :global(.old-badge) {
     margin-right: 6px;

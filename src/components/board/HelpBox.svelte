@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { LEVEL } from "../../data/levels";
   import { api, boardBase, postHref, type MeUser, type PostSummary } from "../../lib/api";
+  import { TURNSTILE_SITE_KEY } from "../../lib/turnstile";
 
   /** 제목 id — PC 상자와 모바일 소식 탭에 하나씩 놓이므로 따로 받는다 */
   let { hid = "cm-help-h" }: { hid?: string } = $props();
@@ -17,7 +18,10 @@
   /** 관리자: 불러온 최근 문의 가운데 답변이 없는 글 */
   const waiting = $derived(posts.filter((p) => !p.locked && p.comment_count === 0).length);
   const base = boardBase(BOARD);
-  const writeHref = $derived(me ? `${base}/write/` : `/login/?next=${encodeURIComponent(`${base}/write/`)}`);
+  // 비회원도 문의 글쓰기 페이지로 바로 (2026-11-29 — 문의는 비회원 글쓰기, Turnstile 키가 있을 때)
+  const writeHref = $derived(
+    me || TURNSTILE_SITE_KEY ? `${base}/write/` : `/login/?next=${encodeURIComponent(`${base}/write/`)}`,
+  );
 
   const fmt = (iso: string) => {
     const d = new Date(iso);
@@ -48,7 +52,12 @@
   <ul class="hb-list">
     {#each posts.slice(0, SHOW) as p (p.id)}
       <li>
-        {#if p.locked}
+        {#if p.locked && p.is_guest}
+          <a class="hb-row locked" href={postHref(BOARD, p.id)}>
+            <span class="hb-t"><span class="lock">🔒 비공개</span></span>
+            <span class="hb-m">{fmt(p.created_at)}</span>
+          </a>
+        {:else if p.locked}
           <span class="hb-row locked">
             <span class="hb-t"><span class="lock">🔒 비공개</span></span>
             <span class="hb-m">{fmt(p.created_at)}</span>

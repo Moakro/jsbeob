@@ -57,6 +57,8 @@ export interface PostSummary {
   is_private?: boolean;
   /** 볼 수 없는 비공개 글 — 제목·글쓴이·본문이 비어 있고 등록일시만 온다 */
   locked?: boolean;
+  /** 비회원 글(이름·비밀번호, 2026-11-29) */
+  is_guest?: boolean;
   /** 관리자가 숨긴 글(신고 처리) — 글쓴이·관리자에게만 온다 (2026-11-28) */
   is_hidden?: boolean;
   /** 대기(공개 심사 중) 글 — is_hidden 과 함께 온다. 표시만 '대기' (2026-11-28) */
@@ -81,6 +83,8 @@ export interface PostDetail extends PostSummary {
   registered_by?: string;
   /** 신고로 숨긴 글 — 글쓴이는 스스로 공개하지 못한다 (2026-11-28) */
   report_hidden?: boolean;
+  /** 비회원 글을 비밀번호로 연 상태 — 수정·삭제할 수 있다 */
+  guest_access?: boolean;
   [k: string]: unknown;
 }
 
@@ -205,10 +209,13 @@ export const api = {
   /** count=false: 조회수를 올리지 않는다(수정 창·저장 뒤 다시 읽기) */
   getPost: (id: string, count = true) => req<{ post: PostDetail }>(`/api/posts/${id}${count ? "" : "?count=0"}`),
   /** 글 보기 — 볼 수 없는 비공개 글이면 locked 로 등록일시만 돌려준다 (2026-11-21) */
-  getPostOrLocked: async (id: string): Promise<{ post: PostDetail } | { locked: { id: string; created_at: string } }> => {
+  getPostOrLocked: async (
+    id: string,
+  ): Promise<{ post: PostDetail } | { locked: { id: string; created_at: string; is_guest?: boolean } }> => {
     const res = await fetch(`/api/posts/${id}`, { credentials: "same-origin" });
     const data = await res.json().catch(() => null);
-    if (res.status === 403 && data?.private) return { locked: { id, created_at: data.post?.created_at ?? "" } };
+    if (res.status === 403 && data?.private)
+      return { locked: { id, created_at: data.post?.created_at ?? "", is_guest: !!data.post?.is_guest } };
     if (!res.ok) throw new Error(data?.error || `요청 실패 (${res.status})`);
     return data as { post: PostDetail };
   },
@@ -249,6 +256,13 @@ export const api = {
       body: JSON.stringify(input),
     }),
   deletePost: (id: string) => req<{ ok: boolean }>(`/api/posts/${id}`, { method: "DELETE" }),
+  /** 비회원 글 비밀번호 확인 — 맞으면 그 글만 잠깐 볼·고칠·지울 수 있다 (2026-11-29) */
+  unlockGuestPost: (id: string, password: string) =>
+    req<{ ok: boolean }>(`/api/posts/${id}/guest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    }),
   /** 신고 — 로그인 회원, 이유는 선택. 같은 대상을 다시 신고하면 already=true (2026-11-28) */
   report: (type: "post" | "comment", id: string, reason = "") =>
     req<{ ok: boolean; already: boolean }>(`/api/${type === "post" ? "posts" : "comments"}/${encodeURIComponent(id)}/report`, {
@@ -316,7 +330,7 @@ export interface BoardConfig {
   /** {블록 종류: 최소 등급} — 없는 종류는 사용 안 함 */
   blocks: Record<string, number>;
   /** official: 공식 콘텐츠 — 공개 글쓴이 JSBeob, 실제 등록자는 권한자에게만 */
-  options: { notice?: boolean; title_optional?: boolean; photo?: boolean; official?: boolean; private_posts?: boolean; plain_editor?: boolean };
+  options: { notice?: boolean; title_optional?: boolean; photo?: boolean; official?: boolean; private_posts?: boolean; plain_editor?: boolean; guest_posts?: boolean };
   sort_order: number;
   status: "active" | "hidden";
   builtin: boolean;

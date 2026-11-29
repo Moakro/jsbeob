@@ -4,6 +4,7 @@
   // 복원(2026-11-01): 9월 버전을 배포본 클라이언트(_astro/Board.*.js) 기준으로 갱신.
   import { onMount } from "svelte";
   import { api, BOARDS, boardBase, postHref, type BoardConfig, type PostSummary, type MeUser } from "../../lib/api";
+  import { TURNSTILE_SITE_KEY } from "../../lib/turnstile";
 
   let { board }: { board: string } = $props();
   // 게시판 설정(DB) — 기본 게시판은 BOARDS 표시 정보와 함께 쓴다 (2026-11-16 게시판 관리)
@@ -32,6 +33,8 @@
       !!cfg &&
       ((me.level ?? 0) >= LEVEL.ADMIN || (cfg.status === "active" && (me.level ?? 0) >= cfg.create_level)),
   );
+  /** 비회원 글쓰기(options.guest_posts, 문의 — 2026-11-29): 로그인 없이 글쓰기 페이지로 */
+  const guestWrite = $derived(!me && !!cfg?.options?.guest_posts && cfg.status === "active" && !!TURNSTILE_SITE_KEY);
 
   function fmtDate(iso: string): string {
     const d = new Date(iso);
@@ -112,7 +115,7 @@
     <form class="search" onsubmit={search} hidden={meta?.private && !me}>
       <input type="search" bind:value={q} placeholder="검색" aria-label="게시글 검색" />
     </form>
-    {#if canWrite}
+    {#if canWrite || guestWrite}
       <a class="btn btn-primary write" href={`${boardBase(board)}/write/`}>＋ 글쓰기</a>
     {:else if !me && cfg && cfg.status === "active" && cfg.create_level < LEVEL.ADMIN}
       <!-- 비회원: 회원이 쓸 수 있는 게시판(문의 등)이면 로그인으로 안내 (2026-11-21) -->
@@ -167,10 +170,18 @@
         {#if p.locked}
           <!-- 볼 수 없는 비공개 글 — 제목·글쓴이 없이 배지와 등록일시만 (2026-11-21) -->
           <li class="locked">
-            <div class="row">
-              <span class="title"><span class="lock">🔒 비공개</span> <span class="dim">비공개 글입니다</span></span>
-              <span class="meta"><span>{fmtDate(p.created_at)}</span></span>
-            </div>
+            {#if p.is_guest}
+              <!-- 비회원 글 — 누르면 비밀번호를 넣는 글 보기로 (2026-11-29) -->
+              <a class="row" href={postHref(board, p.id)}>
+                <span class="title"><span class="lock">🔒 비공개</span> <span class="dim">비공개 글입니다</span></span>
+                <span class="meta"><span>{fmtDate(p.created_at)}</span></span>
+              </a>
+            {:else}
+              <div class="row">
+                <span class="title"><span class="lock">🔒 비공개</span> <span class="dim">비공개 글입니다</span></span>
+                <span class="meta"><span>{fmtDate(p.created_at)}</span></span>
+              </div>
+            {/if}
           </li>
         {:else}
         <li class:pinned={p.is_pinned} class:is-hidden={p.is_hidden}>
