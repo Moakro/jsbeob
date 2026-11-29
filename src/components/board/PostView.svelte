@@ -55,20 +55,22 @@
   // ── 글마다 비공개 (2026-11-21) ──
   /** 볼 수 없는 비공개 글 — 등록일시만 */
   let locked = $state<{ created_at: string; is_guest?: boolean } | null>(null);
+  let guestName = $state("");
   let guestPw = $state("");
   let unlocking = $state(false);
   let unlockError = $state<string | null>(null);
   async function unlock(e: Event) {
     e.preventDefault();
-    if (!guestPw) return;
+    if (!guestName.trim() || !guestPw) return;
     unlocking = true;
     unlockError = null;
     try {
-      await api.unlockGuestPost(id, guestPw);
+      await api.unlockGuestPost(id, guestName, guestPw);
       const r = await api.getPostOrLocked(id);
       if ("post" in r) {
         post = r.post;
         locked = null;
+        guestName = "";
         guestPw = "";
         await loadComments();
       }
@@ -208,8 +210,9 @@
     <p class="dim">글쓴이와 운영자만 볼 수 있습니다.{locked.created_at ? ` · 등록 ${fmt(locked.created_at)}` : ""}</p>
     {#if locked.is_guest}
       <form class="guest-unlock" onsubmit={unlock}>
+        <input class="gu-name" bind:value={guestName} maxlength="20" aria-label="이름" placeholder="이름" autocomplete="name" />
         <input type="password" bind:value={guestPw} maxlength="64" aria-label="비밀번호" placeholder="비밀번호" autocomplete="current-password" />
-        <button class="btn btn-primary" disabled={unlocking || !guestPw}>확인</button>
+        <button class="btn btn-primary" disabled={unlocking || !guestName.trim() || !guestPw}>확인</button>
       </form>
       {#if unlockError}<p class="unlock-err">{unlockError}</p>{/if}
     {:else if !me}
@@ -360,6 +363,7 @@
   }
   .guest-unlock {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
     margin: 16px auto;
@@ -372,6 +376,9 @@
     border: 1px solid var(--color-rule);
     border-radius: var(--radius-md);
     font: inherit;
+  }
+  .guest-unlock .gu-name {
+    flex-basis: 100%;
   }
   .unlock-err {
     color: var(--color-primary);

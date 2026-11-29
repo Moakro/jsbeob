@@ -2844,17 +2844,20 @@ async function createGuestPost(req, env) {
 /** 비밀번호 확인 — body {password}. 맞으면 그 글 한정 쿠키 */
 async function unlockGuestPost(req, env, id) {
   if (!originAllowed(req, env)) return json({ error: "허용하지 않는 출처입니다" }, 403);
-  const post = await env.DB.prepare("SELECT guest_pw_hash, status FROM posts WHERE id=?").bind(id).first();
+  const post = await env.DB.prepare("SELECT guest_name, guest_pw_hash, status FROM posts WHERE id=?").bind(id).first();
   if (!post?.guest_pw_hash || post.status === "deleted") return json({ error: "not found" }, 404);
   const body = await req.json().catch(() => ({}));
+  // 이름+비밀번호 둘 다 맞아야 열린다(2026-11-29 오너 결정). 어느 쪽이 틀렸는지는 알려 주지 않는다.
+  const name = typeof body.name === "string" ? body.name.trim() : "";
   const pw = typeof body.password === "string" ? body.password : "";
   const ipk = `gpw:${await ipKey(env.AUTH_SECRET, clientIp(req))}`;
   if ((await rateCount(env.DB, ipk)) >= GUEST_PW_FAILS_PER_IP) {
-    return json({ error: "비밀번호를 너무 많이 틀렸습니다. 내일 다시 시도해 주세요.", code: "daily_limit" }, 429);
+    return json({ error: "이름 또는 비밀번호를 너무 많이 틀렸습니다. 내일 다시 시도해 주세요.", code: "daily_limit" }, 429);
   }
-  if (!pw || pw.length > 64 || !(await verifyGuestPassword(pw, post.guest_pw_hash))) {
+  const pwOk = !!pw && pw.length <= 64 && (await verifyGuestPassword(pw, post.guest_pw_hash));
+  if (!pwOk || !name || name !== String(post.guest_name ?? "").trim()) {
     await rateBump(env.DB, ipk);
-    return json({ error: "비밀번호가 맞지 않습니다" }, 403);
+    return json({ error: "이름 또는 비밀번호가 맞지 않습니다" }, 403);
   }
   return json({ ok: true }, 200, { "Set-Cookie": await guestPassCookie(env, id) });
 }

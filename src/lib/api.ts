@@ -256,12 +256,12 @@ export const api = {
       body: JSON.stringify(input),
     }),
   deletePost: (id: string) => req<{ ok: boolean }>(`/api/posts/${id}`, { method: "DELETE" }),
-  /** 비회원 글 비밀번호 확인 — 맞으면 그 글만 잠깐 볼·고칠·지울 수 있다 (2026-11-29) */
-  unlockGuestPost: (id: string, password: string) =>
+  /** 비회원 글 이름·비밀번호 확인 — 둘 다 맞으면 그 글만 잠깐 볼·고칠·지울 수 있다 (2026-11-29) */
+  unlockGuestPost: (id: string, name: string, password: string) =>
     req<{ ok: boolean }>(`/api/posts/${id}/guest`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ name, password }),
     }),
   /** 신고 — 로그인 회원, 이유는 선택. 같은 대상을 다시 신고하면 already=true (2026-11-28) */
   report: (type: "post" | "comment", id: string, reason = "") =>
