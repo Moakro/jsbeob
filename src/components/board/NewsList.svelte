@@ -69,7 +69,7 @@
 <div class="nl">
   {#if adminWrite || inquiry}
     <div class="nl-tools">
-      {#if adminWrite}<a class="btn btn-ghost sm" href="/community/news/write/">＋ 소식 쓰기</a>{/if}
+      {#if adminWrite}<a class="btn btn-ghost sm" class:lead={inquiry} href="/community/news/write/">＋ 소식 쓰기</a>{/if}
       {#if inquiry}<a class="btn btn-ghost" href={inquiryHref}>문의하기</a>{/if}
     </div>
   {/if}
@@ -135,6 +135,10 @@
     align-items: center;
     gap: 8px;
     margin-bottom: 6px;
+  }
+  /* 글 보기 도구 줄: '＋ 소식 쓰기'는 왼쪽 끝, '문의하기'는 오른쪽 (2026-11-29) */
+  .lead {
+    margin-right: auto;
   }
   .sm {
     padding: 5px 12px;
