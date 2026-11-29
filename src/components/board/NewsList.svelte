@@ -3,14 +3,23 @@
   // 소식 목록(쪽 번호) — 공지(고정)·일정 표시. 고르면 onpick(id).
   // 복원(2026-11-01): 배포본 SSR(NewsRows 청크)·클라이언트(_astro/NewsList.*.js) 기준.
   import { onMount } from "svelte";
-  import { api, fmtPeriodFull, fmtPostDate, type MeUser, type PostSummary } from "../../lib/api";
+  import { api, boardBase, fmtPeriodFull, fmtPostDate, type MeUser, type PostSummary } from "../../lib/api";
+  import { TURNSTILE_SITE_KEY } from "../../lib/turnstile";
 
   let {
     current = null,
     onpick,
     size = 10,
     showWrite = true,
-  }: { current?: string | null; onpick: (id: string) => void; size?: number; showWrite?: boolean } = $props();
+    inquiry = false,
+  }: {
+    current?: string | null;
+    onpick: (id: string) => void;
+    size?: number;
+    showWrite?: boolean;
+    /** 목록 위 오른쪽 '문의하기' — 소식 글 보기(NewsModal)에서만 (2026-11-29) */
+    inquiry?: boolean;
+  } = $props();
 
   let rows = $state<PostSummary[]>([]);
   let page = $state(1);
@@ -42,6 +51,13 @@
       .catch(() => {});
   });
 
+  // 첫 화면 문의 상자(HelpBox)와 같은 주소 규칙 — 비회원도 바로 글쓰기(Turnstile 키가 있을 때)
+  const helpWrite = `${boardBase("help")}/write/`;
+  const inquiryHref = $derived(
+    me || TURNSTILE_SITE_KEY ? helpWrite : `/login/?next=${encodeURIComponent(helpWrite)}`,
+  );
+  const adminWrite = $derived(showWrite && (me?.level ?? 0) >= LEVEL.ADMIN);
+
   /** 현재 쪽 주변 최대 5쪽 */
   const nums = $derived.by(() => {
     const from = Math.max(1, Math.min(page - 2, pages - 4));
@@ -51,8 +67,11 @@
 </script>
 
 <div class="nl">
-  {#if showWrite && (me?.level ?? 0) >= LEVEL.ADMIN}
-    <div class="nl-tools"><a class="btn btn-ghost sm" href="/community/news/write/">＋ 소식 쓰기</a></div>
+  {#if adminWrite || inquiry}
+    <div class="nl-tools">
+      {#if adminWrite}<a class="btn btn-ghost sm" href="/community/news/write/">＋ 소식 쓰기</a>{/if}
+      {#if inquiry}<a class="btn btn-ghost" href={inquiryHref}>문의하기</a>{/if}
+    </div>
   {/if}
   {#if error}
     <p class="state err">{error}</p>
@@ -113,6 +132,8 @@
   .nl-tools {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
     margin-bottom: 6px;
   }
   .sm {

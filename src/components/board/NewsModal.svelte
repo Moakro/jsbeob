@@ -170,7 +170,7 @@
       {/if}
     {/if}
     <div class="list" class:under={!!id}>
-      <NewsList current={id} onpick={(x) => show(x)} />
+      <NewsList current={id} onpick={(x) => show(x)} inquiry={!!id} />
     </div>
   </div>
 </ModalFrame>
