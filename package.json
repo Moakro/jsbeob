@@ -17,6 +17,7 @@
     "library:export-scripture": "node scripts/library-export-scripture.mjs",
     "setup:worktree": "bash scripts/worktree-setup.sh",
     "db:local:init": "cd jsbeob-api && wrangler d1 execute jsbeob-db --local -c wrangler.toml --file=schema.sql",
+    "db:local:migrate": "node scripts/db-local-migrate.mjs",
     "build": "astro build",
     "preview": "pnpm run build && wrangler dev",
     "astro": "astro",

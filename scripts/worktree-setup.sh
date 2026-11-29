@@ -10,7 +10,7 @@
 # 사용: pnpm setup:worktree            — 없는 것만 복사 (DB는 비어 있을 때만)
 #       pnpm setup:worktree --force    — 로컬 DB를 메인 것으로 덮어씀 (기존 것은 state.bak-<시각> 으로 보관)
 # Orca 새 worktree 에서는 orca.yaml 의 scripts.setup 이 자동으로 실행한다.
-# DB 복사 전에 이 worktree 의 dev 서버를 멈춰야 한다. 복사 후 메인 DB에 없는 이 브랜치의 마이그레이션은 직접 적용할 것.
+# DB 복사 전에 이 worktree 의 dev 서버를 멈춰야 한다. 복사 후 빠진 마이그레이션은 pnpm db:local:migrate 로 맞춘다(Orca 는 이어서 자동 실행).
 set -euo pipefail
 
 FORCE=0
