@@ -55,9 +55,9 @@ export async function contentVersion(kv: KVNamespace | undefined): Promise<strin
   }
 }
 
-/** 공개 화면과 상관없는 쓰기(로그인·방문·댓글·사진 올리기·올림함 접수) — 버전을 올리지 않는다.
+/** 공개 화면과 상관없는 쓰기(로그인·방문·댓글·사진 올리기·올림함 접수·비회원 글 비밀번호 확인) — 버전을 올리지 않는다.
  *  댓글은 화면이 /api 로 따로 불러오므로 페이지 캐시에 들어 있지 않다. */
-const NO_BUMP = /^\/api\/(?:auth|me|visits|comments|upload|intake)(?:\/|$)/;
+const NO_BUMP = /^\/api\/(?:auth|me|visits|comments|upload|intake|posts\/[^/]+\/guest)(?:\/|$)/;
 
 /** 이 /api 요청이 성공했으면 공개 페이지 내용이 바뀌었을 수 있는가 */
 export function changesContent(req: Request, res: Response): boolean {

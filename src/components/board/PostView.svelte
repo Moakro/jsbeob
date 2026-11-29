@@ -35,10 +35,14 @@
   let cfg = $state<BoardConfig | null>(null);
   const lv = $derived(me?.level ?? 0);
   const isAdmin = $derived(lv >= LEVEL.ADMIN);
+  /** 비회원 글을 비밀번호로 연 상태(2026-11-29) — 글쓴이처럼 고치고 지운다 */
+  const guestAccess = $derived(!!post?.guest_access);
   const canEdit = $derived(
+    guestAccess ||
     !!me && !!post && (isAdmin || (!!cfg && ((cfg.edit_own && me.id === post.author_id) || lv >= cfg.edit_level))),
   );
   const canDelete = $derived(
+    guestAccess ||
     !!me && !!post && (isAdmin || (!!cfg && ((cfg.delete_own && me.id === post.author_id) || lv >= cfg.delete_level))),
   );
   const commentsOn = $derived(!cfg || cfg.comment_level !== null);
@@ -50,7 +54,30 @@
 
   // ── 글마다 비공개 (2026-11-21) ──
   /** 볼 수 없는 비공개 글 — 등록일시만 */
-  let locked = $state<{ created_at: string } | null>(null);
+  let locked = $state<{ created_at: string; is_guest?: boolean } | null>(null);
+  let guestPw = $state("");
+  let unlocking = $state(false);
+  let unlockError = $state<string | null>(null);
+  async function unlock(e: Event) {
+    e.preventDefault();
+    if (!guestPw) return;
+    unlocking = true;
+    unlockError = null;
+    try {
+      await api.unlockGuestPost(id, guestPw);
+      const r = await api.getPostOrLocked(id);
+      if ("post" in r) {
+        post = r.post;
+        locked = null;
+        guestPw = "";
+        await loadComments();
+      }
+    } catch (err) {
+      unlockError = err instanceof Error ? err.message : "확인하지 못했습니다";
+    } finally {
+      unlocking = false;
+    }
+  }
   const privateOn = $derived(!!cfg?.options?.private_posts);
   const isAuthor = $derived(!!me && !!post && me.id === post.author_id);
   /** 상단 비공개 상자: 글쓴이는 양쪽으로, 관리자는 남의 공개 글을 비공개로만 */
@@ -179,7 +206,13 @@
   <div class="locked-post">
     <p class="lock-title"><span class="lock">🔒 비공개</span> 비공개 글입니다.</p>
     <p class="dim">글쓴이와 운영자만 볼 수 있습니다.{locked.created_at ? ` · 등록 ${fmt(locked.created_at)}` : ""}</p>
-    {#if !me}
+    {#if locked.is_guest}
+      <form class="guest-unlock" onsubmit={unlock}>
+        <input type="password" bind:value={guestPw} maxlength="64" aria-label="비밀번호" placeholder="비밀번호" autocomplete="current-password" />
+        <button class="btn btn-primary" disabled={unlocking || !guestPw}>확인</button>
+      </form>
+      {#if unlockError}<p class="unlock-err">{unlockError}</p>{/if}
+    {:else if !me}
       <p class="dim"><a href={`/login/?next=${encodeURIComponent(location.pathname)}`}>로그인</a>하면 내가 쓴 글을 볼 수 있습니다.</p>
     {/if}
     <p><a href={`${boardBase(board)}/`}>← {cfg?.label ?? meta?.label ?? "목록"}으로</a></p>
@@ -324,6 +357,24 @@
   .locked-post .lock-title {
     font-size: 1.1rem;
     font-weight: 700;
+  }
+  .guest-unlock {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin: 16px auto;
+    max-width: 320px;
+  }
+  .guest-unlock input {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 12px;
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    font: inherit;
+  }
+  .unlock-err {
+    color: var(--color-primary);
   }
   .locked-post .dim {
     color: var(--color-muted);

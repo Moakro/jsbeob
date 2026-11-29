@@ -26,3 +26,8 @@ INTAKE_WORKER_TOKEN=""
 # 공용 자료실 → 사진 창고 동기화 도구(scripts/library-sync.mjs) 전용 열쇠, 32자 이상 (없으면 /api/library-sync/* 404)
 # 만들기: openssl rand -hex 32   — 같은 값을 ~/.config/jsbeob-library-sync/token(권한 600)에 넣는다
 LIBRARY_SYNC_TOKEN=""
+
+# 비회원 문의 자동 입력 방지(Cloudflare Turnstile, 2026-11-29) — 없으면 비회원 글쓰기가 모두 거절된다.
+# 로컬은 Cloudflare 공식 테스트 비밀 키(항상 통과): 1x0000000000000000000000000000000AA
+# 운영은 `npx wrangler secret put TURNSTILE_SECRET_KEY -c wrangler.toml`. TURNSTILE_HOSTNAMES 는 운영 일반 변수(jsbeob.com,www.jsbeob.com)
+TURNSTILE_SECRET_KEY="1x0000000000000000000000000000000AA"

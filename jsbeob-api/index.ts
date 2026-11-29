@@ -44,6 +44,7 @@ import { branchCodeSet, handleBranches } from "./branch";
 import { handleLegacy } from "./legacy";
 import { handleReports, openReportCount } from "./reports";
 import { stripImageMeta } from "./image-meta";
+import { GUEST_AUTHOR, GUEST_POSTS_PER_DAY, GUEST_POSTS_PER_IP, GUEST_PW_FAILS_PER_IP, clientIp, hashGuestPassword, ipKey, rateBump, rateCount, verifyGuestPassword, verifyTurnstile } from "./guest";
 import { checkIntakeForPost, handleIntake, handleIntakeWorker, intakePublishStmt, purgeExpiredIntakes } from "./intake";
 
 const COOKIE_NAME = "jb_session";
@@ -151,13 +152,14 @@ export default {
       if (path === "/api/posts" && req.method === "GET") return listPosts(req, env);
       if (path === "/api/posts" && req.method === "POST") return createPost(req, env);
       if (path === "/api/posts/authors" && req.method === "GET") return listPostAuthors(req, env);
-      const pm = path.match(/^\/api\/posts\/([^/]+)(?:\/(pin|private|status))?$/);
+      const pm = path.match(/^\/api\/posts\/([^/]+)(?:\/(pin|private|status|guest))?$/);
       if (pm) {
         const id = pm[1];
         const sub = pm[2];
         if (sub === "pin" && req.method === "POST") return pinPost(req, env, id);
         if (sub === "private" && req.method === "POST") return setPostPrivate(req, env, id);
         if (sub === "status" && req.method === "POST") return setPostStatus(req, env, id);
+        if (sub === "guest" && req.method === "POST") return unlockGuestPost(req, env, id);
         if (req.method === "GET") return getPost(req, env, id);
         if (req.method === "PATCH") return updatePost(req, env, id);
         if (req.method === "DELETE") return deletePost(req, env, id);
@@ -632,6 +634,7 @@ async function adminListUsers(req, env) {
       mp.real_name AS member_real_name
     FROM users u
     LEFT JOIN member_profiles mp ON mp.user_id = u.id
+    WHERE u.id <> '${GUEST_AUTHOR}'
     ORDER BY u.created_at DESC, u.id DESC
     `
   ).all();
@@ -977,8 +980,10 @@ async function listComments(req, env) {
     const cv = await viewerOf(req, env);
     if (!(await canSeePost(env, tp.board, tp.author_id, cv))) return json({ error: "not found" }, 404);
     if ((tp.status === "hidden" || tp.status === "pending") && !canSeePrivatePost(tp.author_id, cv)) return json({ error: "not found" }, 404);
-    // 비공개 글의 답변은 글쓴이·관리자만
-    if (tp.is_private === 1 && !canSeePrivatePost(tp.author_id, cv)) return json({ error: "비공개 글입니다", private: true }, 403);
+    // 비공개 글의 답변은 글쓴이·관리자만 (비회원 글은 비밀번호로 연 사람도)
+    if (tp.is_private === 1 && !canSeePrivatePost(tp.author_id, cv) && !(tp.author_id === GUEST_AUTHOR && (await hasGuestPass(req, env, targetId)))) {
+      return json({ error: "비공개 글입니다", private: true }, 403);
+    }
   }
   const rows = await env.DB.prepare(
     `SELECT c.id, c.target_type, c.target_id, c.parent_id, c.body, c.body_html, c.type,
@@ -2268,6 +2273,8 @@ function shapePost(r, includeBody) {
     comment_count: r.comment_count ?? 0,
     is_pinned: r.is_pinned === 1,
     is_private: r.is_private === 1,
+    // 비회원 글(2026-11-29) — 글쓴이 이름은 guest_name
+    ...r.is_guest ? { is_guest: true } : {},
     // 관리자가 숨긴 글(신고 처리, 2026-11-28) — 글쓴이·관리자에게만 온다
     // 대기(pending, 공개 심사 중) 글도 방문자에게 안 보이므로 is_hidden 에 is_pending 을 더해 보낸다
     ...r.status === "hidden" || r.status === "pending" ? { is_hidden: true } : {},
@@ -2283,7 +2290,7 @@ function shapePost(r, includeBody) {
     created_at: toIsoUtc(r.created_at),
     updated_at: toIsoUtc(r.updated_at),
     author: {
-      display_name: r.author_name,
+      display_name: r.is_guest ? r.guest_name : r.author_name,
       avatar_url: r.author_avatar,
       affiliation: r.author_affiliation,
       level: r.author_level,
@@ -2382,6 +2389,7 @@ async function listPosts(req, env) {
   const rows = await env.DB.prepare(
     `SELECT p.id, p.board, p.category, p.title, p.attachments, p.cover_image,
             p.view_count, p.is_pinned, p.is_private, p.status, p.created_at, p.updated_at,
+            p.guest_name, (p.guest_pw_hash IS NOT NULL) AS is_guest,
             substr(p.body_md, 1, 1200) AS excerpt, mp.branch AS author_branch,
             CASE WHEN json_valid(p.body_blocks) THEN
               CASE WHEN json_extract(p.body_blocks, '$[0].type') = 'heading' THEN json_extract(p.body_blocks, '$[0].text') END
@@ -2500,7 +2508,7 @@ function kstDayStartUtc(now = Date.now()) {
 }
 async function createPost(req, env) {
   const uid = await currentUserId(req, env);
-  if (!uid) return json({ error: "not authenticated" }, 401);
+  if (!uid) return createGuestPost(req, env);
   const u = await loadUser(env, uid);
   if (!u || !u.display_name) return json({ error: "닉네임 설정 필요" }, 403);
   if ((u.level ?? 0) < LEVEL.GENERAL) return json({ error: "글쓰기 권한 없음" }, 403);
@@ -2603,6 +2611,7 @@ async function getPost(req, env, id) {
   const r = await env.DB.prepare(
     `SELECT p.id, p.board, p.category, p.series_id, p.title, p.body_md, p.body_html, p.body_blocks, p.attachments, p.cover_image,
             p.view_count, p.is_pinned, p.is_private, p.status, p.created_at, p.updated_at,
+            p.guest_name, (p.guest_pw_hash IS NOT NULL) AS is_guest,
             u.id AS author_uid, u.display_name AS author_name, u.avatar_url AS author_avatar,
             u.affiliation AS author_affiliation, u.level AS author_level, mp.branch AS author_branch,
             (SELECT MIN(e.start_date) FROM events e WHERE e.source_post_id = p.id) AS ev_start,
@@ -2614,16 +2623,22 @@ async function getPost(req, env, id) {
   ).bind(id).first();
   if (!r) return json({ error: "not found" }, 404);
   const viewer = await viewerOf(req, env);
+  // 비회원 글을 비밀번호로 연 사람(그 글 한정 쿠키) — 글쓴이처럼 본다
+  const guestOk = !!r.is_guest && (await hasGuestPass(req, env, id));
   // 숨긴 글(신고 처리) — 글쓴이·관리자만 본다. 그 밖에는(공유 미리보기를 만드는 서버 요청 포함) 없는 글
-  if (r.status !== "published" && !canSeePrivatePost(r.author_uid, viewer)) return json({ error: "not found" }, 404);
+  if (r.status !== "published" && !guestOk && !canSeePrivatePost(r.author_uid, viewer)) return json({ error: "not found" }, 404);
   const rb = await getBoard(env.DB, r.board);
   if (!canSeePostIn(rb, r.author_uid, viewer)) {
     return json({ error: "not found" }, 404);
   }
   // 비공개 글 — 글쓴이·관리자가 아니면 내용 없이 '비공개' 표시와 등록일시만
-  if (r.is_private === 1 && !canSeePrivatePost(r.author_uid, viewer)) {
+  if (r.is_private === 1 && !guestOk && !canSeePrivatePost(r.author_uid, viewer)) {
     return json(
-      { error: "비공개 글입니다", private: true, post: { id: r.id, board: r.board, is_private: true, locked: true, created_at: toIsoUtc(r.created_at) } },
+      {
+        error: "비공개 글입니다",
+        private: true,
+        post: { id: r.id, board: r.board, is_private: true, locked: true, ...r.is_guest ? { is_guest: true } : {}, created_at: toIsoUtc(r.created_at) }
+      },
       403
     );
   }
@@ -2631,6 +2646,7 @@ async function getPost(req, env, id) {
   const counted = await countPostView(req, env, id, r.author_uid, viewer, viewHeaders);
   const shaped = maskOfficialAuthor(shapePost(r, true), rb, viewer);
   if (counted) shaped.view_count += 1;
+  if (guestOk) shaped.guest_access = true;
   // 신고로 숨긴 글 — 글쓴이는 스스로 공개하지 못한다(글 보기의 공개 버튼을 관리자에게만)
   if (r.status === "hidden" && (await reportHidden(env, id))) shaped.report_hidden = true;
   shaped.series_id = r.series_id ?? null;
@@ -2687,7 +2703,7 @@ function autoTitleFromBlocks(pb) {
 }
 async function updatePost(req, env, id) {
   const uid = await currentUserId(req, env);
-  if (!uid) return json({ error: "not authenticated" }, 401);
+  if (!uid) return updateGuestPost(req, env, id);
   const u = await loadUser(env, uid);
   const post = await env.DB.prepare(
     "SELECT author_id, status, board, body_blocks, category, series_id, title FROM posts WHERE id=?"
@@ -2761,7 +2777,7 @@ async function updatePost(req, env, id) {
 }
 async function deletePost(req, env, id) {
   const uid = await currentUserId(req, env);
-  if (!uid) return json({ error: "not authenticated" }, 401);
+  if (!uid) return deleteGuestPost(req, env, id);
   const u = await loadUser(env, uid);
   const post = await env.DB.prepare(
     "SELECT author_id, board FROM posts WHERE id=?"
@@ -2776,6 +2792,94 @@ async function deletePost(req, env, id) {
     env.DB.prepare("DELETE FROM events WHERE source_post_id=?").bind(id)
   ]);
   return json({ ok: true });
+}
+// ── 비회원 문의 (2026-11-29 오너 결정) ──
+// 게시판 options.guest_posts(문의)에서 로그인 없이 이름·비밀번호로 쓴다. 늘 비공개, 일반 글 상자(plain)만.
+// 비밀번호를 맞히면 그 글 하나만 GUEST_PASS_TTL 동안 볼·고칠·지울 수 있는 쿠키(jb_gpass, 서명)를 준다.
+const GUEST_PASS_COOKIE = "jb_gpass";
+const GUEST_PASS_TTL = 30 * 60;
+async function guestPassCookie(env, postId) {
+  const tok = await signSession(env.AUTH_SECRET, { gp: postId, exp: Math.floor(Date.now() / 1e3) + GUEST_PASS_TTL });
+  return setCookieHeader(GUEST_PASS_COOKIE, tok, GUEST_PASS_TTL);
+}
+async function hasGuestPass(req, env, postId) {
+  const p = await verifySession(env.AUTH_SECRET, getCookie(req, GUEST_PASS_COOKIE));
+  return !!p && p.gp === postId;
+}
+function guestFields(body) {
+  const name = typeof body.guest_name === "string" ? body.guest_name.trim() : "";
+  const pw = typeof body.guest_password === "string" ? body.guest_password : "";
+  if (!name || name.length > 20) return { error: "이름은 1~20자여야 합니다" };
+  if (pw.length < 4 || pw.length > 64) return { error: "비밀번호는 4~64자여야 합니다" };
+  return { name, pw };
+}
+async function createGuestPost(req, env) {
+  if (!originAllowed(req, env)) return json({ error: "허용하지 않는 출처입니다" }, 403);
+  const body = await req.json().catch(() => ({}));
+  const bc = await getBoard(env.DB, body.board ?? "");
+  if (!bc || bc.storage !== "post" || bc.status !== "active" || !bc.options?.guest_posts) return json({ error: "not authenticated" }, 401);
+  const gf = guestFields(body);
+  if ("error" in gf) return json({ error: gf.error }, 400);
+  const title = (body.title ?? "").trim();
+  if (title.length === 0 || title.length > 200) return json({ error: "제목은 1~200자여야 합니다" }, 400);
+  const text = (body.body ?? "").trim();
+  if (!text) return json({ error: "본문을 입력하세요" }, 400);
+  if (text.length > 2e4) return json({ error: "본문이 너무 깁니다" }, 400);
+  const ip = clientIp(req);
+  const ipk = `gpost:${await ipKey(env.AUTH_SECRET, ip)}`;
+  if ((await rateCount(env.DB, ipk)) >= GUEST_POSTS_PER_IP || (await rateCount(env.DB, "gpost:all")) >= GUEST_POSTS_PER_DAY) {
+    return json({ error: "오늘은 더 남길 수 없습니다. 내일 다시 남겨 주세요.", code: "daily_limit" }, 429);
+  }
+  if (!(await verifyTurnstile(env, body.turnstile_token, ip))) return json({ error: "자동 입력 방지 확인에 실패했습니다. 다시 시도해 주세요.", code: "turnstile" }, 403);
+  const id = uuid();
+  await env.DB.prepare(
+    `INSERT INTO posts (id, board, category, title, body_md, body_html, author_id, is_private, guest_name, guest_pw_hash)
+     VALUES (?, ?, NULL, ?, ?, ?, ?, 1, ?, ?)`
+  ).bind(id, bc.key, title, text, renderNewsMarkdown(text), GUEST_AUTHOR, gf.name, await hashGuestPassword(gf.pw)).run();
+  await rateBump(env.DB, ipk);
+  await rateBump(env.DB, "gpost:all");
+  // 쓴 사람은 바로 자기 글을 본다
+  return json({ ok: true, id }, 200, { "Set-Cookie": await guestPassCookie(env, id) });
+}
+/** 비밀번호 확인 — body {password}. 맞으면 그 글 한정 쿠키 */
+async function unlockGuestPost(req, env, id) {
+  if (!originAllowed(req, env)) return json({ error: "허용하지 않는 출처입니다" }, 403);
+  const post = await env.DB.prepare("SELECT guest_pw_hash, status FROM posts WHERE id=?").bind(id).first();
+  if (!post?.guest_pw_hash || post.status === "deleted") return json({ error: "not found" }, 404);
+  const body = await req.json().catch(() => ({}));
+  const pw = typeof body.password === "string" ? body.password : "";
+  const ipk = `gpw:${await ipKey(env.AUTH_SECRET, clientIp(req))}`;
+  if ((await rateCount(env.DB, ipk)) >= GUEST_PW_FAILS_PER_IP) {
+    return json({ error: "비밀번호를 너무 많이 틀렸습니다. 내일 다시 시도해 주세요.", code: "daily_limit" }, 429);
+  }
+  if (!pw || pw.length > 64 || !(await verifyGuestPassword(pw, post.guest_pw_hash))) {
+    await rateBump(env.DB, ipk);
+    return json({ error: "비밀번호가 맞지 않습니다" }, 403);
+  }
+  return json({ ok: true }, 200, { "Set-Cookie": await guestPassCookie(env, id) });
+}
+async function guestPostFor(req, env, id) {
+  if (!originAllowed(req, env)) return null;
+  const post = await env.DB.prepare("SELECT id, guest_pw_hash, status FROM posts WHERE id=?").bind(id).first();
+  if (!post?.guest_pw_hash || post.status === "deleted" || !(await hasGuestPass(req, env, id))) return null;
+  return post;
+}
+async function updateGuestPost(req, env, id) {
+  if (!(await guestPostFor(req, env, id))) return json({ error: "not authenticated" }, 401);
+  const body = await req.json().catch(() => ({}));
+  const title = (body.title ?? "").trim();
+  if (title.length === 0 || title.length > 200) return json({ error: "제목은 1~200자여야 합니다" }, 400);
+  const text = (body.body ?? "").trim();
+  if (!text) return json({ error: "본문을 입력하세요" }, 400);
+  if (text.length > 2e4) return json({ error: "본문이 너무 깁니다" }, 400);
+  await env.DB.prepare("UPDATE posts SET title=?, body_md=?, body_html=?, updated_at=datetime('now') WHERE id=?")
+    .bind(title, text, renderNewsMarkdown(text), id).run();
+  return json({ ok: true });
+}
+async function deleteGuestPost(req, env, id) {
+  if (!(await guestPostFor(req, env, id))) return json({ error: "not authenticated" }, 401);
+  await env.DB.prepare("UPDATE posts SET status='deleted', updated_at=datetime('now') WHERE id=?").bind(id).run();
+  return json({ ok: true }, 200, { "Set-Cookie": clearCookieHeader(GUEST_PASS_COOKIE) });
 }
 /**
  * 비공개 전환(글 보기 상단 체크, 2026-11-21) — body {private: boolean}.
