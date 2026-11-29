@@ -556,9 +556,21 @@ async function getMe(req, env) {
       needs_nickname: !u.display_name,
       member: mp ? { branch: mp.branch, real_name: mp.real_name ?? "" } : null,
       // 처리 전 신고(대상 수) — 관리자 화면 배지 (2026-11-28)
-      ...(u.level ?? 0) >= LEVEL.ADMIN ? { reports_open: await openReportCount(env) } : {}
+      ...(u.level ?? 0) >= LEVEL.ADMIN ? { reports_open: await openReportCount(env) } : {},
+      // 새 문의(운영진 답글이 아직 없는 문의 글 수) — 운영진 이상에게만 (2026-11-29)
+      ...(u.level ?? 0) >= LEVEL.STAFF ? { help_new: await newHelpCount(env) } : {}
     }
   });
+}
+/** 문의 게시판 글 중 운영진 이상(LEVEL.STAFF)의 댓글이 아직 없는 글 수 — 지운·숨긴 글과 댓글은 세지 않는다 */
+async function newHelpCount(env) {
+  const r = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM posts p
+      WHERE p.board='help' AND p.status='published'
+        AND NOT EXISTS (SELECT 1 FROM comments c JOIN users cu ON cu.id=c.user_id
+                         WHERE c.target_type='post' AND c.target_id=p.id AND c.status='published' AND cu.level >= ?)`
+  ).bind(LEVEL.STAFF).first();
+  return r?.n ?? 0;
 }
 async function setNickname(req, env) {
   const uid = await currentUserId(req, env);

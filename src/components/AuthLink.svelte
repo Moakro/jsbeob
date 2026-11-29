@@ -81,7 +81,7 @@
       aria-haspopup="menu"
       aria-expanded={open}
       class:has-rep={!!user.reports_open}
-      aria-label={user.reports_open ? `내 계정 메뉴 (처리 전 신고 ${user.reports_open}건)` : "내 계정 메뉴"}
+      aria-label={`내 계정 메뉴${user.reports_open ? ` (처리 전 신고 ${user.reports_open}건)` : ""}${user.help_new ? ` (새 문의 ${user.help_new}건)` : ""}`}
       bind:this={buttonEl}
       onclick={() => (open = !open)}
     >
@@ -91,11 +91,21 @@
         <span class="fallback">{(user.display_name ?? "회").slice(0, 1)}</span>
       {/if}
     </button>
+    {#if user.help_new}
+      <span class="rep-n avatar-n" aria-hidden="true">{user.help_new}</span>
+    {/if}
     {#if open}
       <div class="auth-dropdown" role="menu">
         <a role="menuitem" href="/account/" onclick={() => (open = false)}>내 정보</a>
-        <!-- 내가 쓴 문의만(문의 게시판 '내 문의' 탭) — 2026-11-21 -->
-        <a role="menuitem" href="/community/help/?mine=1" onclick={() => (open = false)}>내 문의</a>
+        {#if (user.level ?? 0) >= LEVEL.STAFF}
+          <!-- 운영진 이상은 문의 게시판 전체 + 새 문의 수 배지 (2026-11-29) -->
+          <a role="menuitem" href="/community/help/" onclick={() => (open = false)}
+            >문의{#if user.help_new}<span class="rep-n">{user.help_new}</span>{/if}</a
+          >
+        {:else}
+          <!-- 내가 쓴 문의만(문의 게시판 '내 문의' 탭) — 2026-11-21 -->
+          <a role="menuitem" href="/community/help/?mine=1" onclick={() => (open = false)}>내 문의</a>
+        {/if}
         {#if (user.level ?? 0) >= LEVEL.ADMIN}
           <a role="menuitem" href="/admin/" onclick={() => (open = false)}>사이트 관리</a>
           {#if user.reports_open}
@@ -257,6 +267,14 @@
   .auth-avatar.has-rep {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
+  }
+  /* 새 문의 수 — 같은 배지를 프로필 이미지 오른쪽 위 모서리에 겹쳐 둔다 */
+  .rep-n.avatar-n {
+    position: absolute;
+    top: -6px;
+    right: -8px;
+    margin-left: 0;
+    pointer-events: none;
   }
   .rep-n {
     display: inline-block;

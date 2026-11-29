@@ -17,6 +17,8 @@ export interface MeUser {
   member?: MemberInfo | null;
   /** 처리 전 신고(대상 수) — 관리자에게만 온다 (2026-11-28) */
   reports_open?: number;
+  /** 새 문의(운영진 답글이 없는 문의 글 수) — 운영진 이상에게만 온다 (2026-11-29) */
+  help_new?: number;
 }
 
 export interface PostAuthor {
