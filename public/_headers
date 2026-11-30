@@ -1,0 +1,5 @@
+# Cloudflare Workers 정적 파일 머리말 (2026-11-30)
+# /_astro/* 는 빌드마다 파일 이름에 해시가 붙으므로 1년 동안 다시 묻지 않게 둔다(내용이 바뀌면 이름이 바뀜).
+# HTML·API·그 밖의 public 파일(사진·favicon 등)은 건드리지 않는다.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable

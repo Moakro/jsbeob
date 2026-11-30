@@ -116,20 +116,29 @@ export function canSeePrivatePost(authorId, u, board = null) {
  */
 export function maskPrivatePost(post, u) {
   if (!post?.is_private || canSeePrivatePost(post.author_id, u, post.board)) return post;
-  post.title = "";
-  post.locked = true;
-  post.attachments = [];
-  post.cover_image = null;
-  post.view_count = 0;
-  post.comment_count = 0;
-  post.period = null;
-  delete post.excerpt;
-  delete post.last_comment;
-  delete post.body_html;
-  delete post.body_md;
-  post.author = { display_name: null, avatar_url: null, affiliation: null, level: null, branch: null };
-  post.author_id = null;
-  return post;
+  // 허용 칸만 새로 만든다(allowlist) — 본문에서 나온 칸(제목·발췌·첫 소제목·첨부·일정·최근 댓글 등)이 새로 생겨도 새지 않게 (2026-11-30)
+  // category 는 글쓴이가 고른 게시판 분류(본문 아님)라 그대로 둔다.
+  return {
+    id: post.id,
+    board: post.board,
+    category: post.category ?? null,
+    title: "",
+    locked: true,
+    attachments: [],
+    cover_image: null,
+    view_count: 0,
+    comment_count: 0,
+    is_pinned: !!post.is_pinned,
+    is_private: true,
+    ...post.is_guest ? { is_guest: true } : {},
+    ...post.is_hidden ? { is_hidden: true } : {},
+    ...post.is_pending ? { is_pending: true } : {},
+    period: null,
+    created_at: post.created_at,
+    updated_at: post.updated_at,
+    author: { display_name: null, avatar_url: null, affiliation: null, level: null, branch: null },
+    author_id: null
+  };
 }
 /**
  * 비공개 전환 권한 — 글쓴이는 공개·비공개 모두, 관리자는 남의 글을 '비공개로'만(보호 목적).

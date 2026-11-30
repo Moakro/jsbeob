@@ -453,7 +453,7 @@ async function publicListPoints(env) {
   const shown = new Set(points.map((p) => p.id));
   const tr = await env.DB.prepare(
     `SELECT t.id, t.slug, t.name, t.color, t.icon, t.description, t.sep_before, tl.owner_id AS pid,
-            CASE WHEN po.status='published' AND po.board NOT IN (${PRIVATE_BOARDS_SQL}) THEN po.id END AS theme_post_id
+            CASE WHEN po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL}) THEN po.id END AS theme_post_id
        FROM tags t JOIN tag_links tl ON tl.tag_id=t.id AND tl.owner_type='point'
        JOIN map_points mp ON mp.id=tl.owner_id
        LEFT JOIN posts po ON po.id=t.theme_post_id
@@ -1433,7 +1433,7 @@ async function publicSearch(req, env) {
   }
   if (kinds.has("post")) {
     const rs = await env.DB.prepare(
-      `SELECT p.id, p.board, p.category, p.title, bd.label AS board_label FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.status='published' AND p.board NOT IN (${PRIVATE_BOARDS_SQL}) AND p.title LIKE ? ORDER BY p.created_at DESC LIMIT ?`
+      `SELECT p.id, p.board, p.category, p.title, bd.label AS board_label FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.status='published' AND p.is_private = 0 AND p.board NOT IN (${PRIVATE_BOARDS_SQL}) AND p.title LIKE ? ORDER BY p.created_at DESC LIMIT ?`
     ).bind(like, limit).all();
     for (const r of rs.results ?? []) {
       items.push({ kind: "post", id: r.id, title: r.title, label: r.board_label ?? BOARD_LABELS[r.board] ?? "게시글", href: refHref("post", r) });
@@ -1580,7 +1580,7 @@ async function publicBacklinks(req, env) {
        FROM content_refs r
        LEFT JOIN articles a ON r.from_type='article' AND a.id=r.from_id
        LEFT JOIN places p ON r.from_type='place' AND p.id=r.from_id
-       LEFT JOIN posts po ON r.from_type='post' AND po.id=r.from_id AND po.board NOT IN (${PRIVATE_BOARDS_SQL})
+       LEFT JOIN posts po ON r.from_type='post' AND po.id=r.from_id AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})
       WHERE r.to_type=? AND r.to_id=?
       LIMIT 200`
   ).bind(kind, id).all();
@@ -1713,7 +1713,7 @@ async function publicCard(req, env, ctx) {
   if (kind === "post") {
     const r = await env.DB.prepare(
       `SELECT p.id, p.board, p.category, p.title, p.body_html, p.body_blocks, p.created_at, u.display_name AS author, bd.label AS board_label
-         FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN boards bd ON bd.key = p.board WHERE p.id=? AND p.status='published' AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`
+         FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN boards bd ON bd.key = p.board WHERE p.id=? AND p.status='published' AND p.is_private = 0 AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`
     ).bind(id).first();
     if (!r) return json({ error: "not found" }, 404);
     const stored = parseStoredBlocks(r.body_blocks);

@@ -440,9 +440,9 @@ export async function loadRenderCtx(db, blocks, urlFor) {
   }
   const po = byKind("post");
   if (po.length) {
-    const rs = await db.prepare(`SELECT p.id, p.board, p.category, p.title, p.status, bd.label AS board_label FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.id IN (${po.map(() => "?").join(",")}) AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`).bind(...po).all();
+    const rs = await db.prepare(`SELECT p.id, p.board, p.category, p.title, p.status, p.is_private, bd.label AS board_label FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.id IN (${po.map(() => "?").join(",")}) AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`).bind(...po).all();
     for (const r of rs.results ?? []) {
-      ctx.refs.set(`post:${r.id}`, { title: r.title, href: refHref("post", r), kindLabel: r.board_label ?? BOARD_LABEL[r.board] ?? "게시글", visible: r.status === "published" });
+      ctx.refs.set(`post:${r.id}`, { title: r.title, href: refHref("post", r), kindLabel: r.board_label ?? BOARD_LABEL[r.board] ?? "게시글", visible: r.status === "published" && !r.is_private });
     }
   }
   return ctx;
@@ -575,12 +575,22 @@ export function plainFromBlocks(blocks, ctx) {
     if (b.type === "image") return [b.caption, ...imageItems(b).map((i) => i.caption)].filter(Boolean).join("\n");
     if (b.type === "video" || b.type === "imageref") return b.caption ?? "";
     if (b.type === "schedule") return [[`일정 ${scheduleDateText(b)}`, b.label].filter(Boolean).join(" "), b.memo].filter(Boolean).join("\n");
-    if (b.type === "link") return b.ref ? ctx?.refs.get(`${b.ref.kind}:${b.ref.id}`)?.title ?? "" : b.label ?? "";
+    if (b.type === "link") {
+      // 공개되지 않은 게시글(비공개·대기·숨김)의 제목은 본문 글(body_md·발췌·검색)에 넣지 않는다 — 화면 그리기와 같은 기준 (2026-11-30)
+      if (!b.ref) return b.label ?? "";
+      const r = ctx?.refs.get(`${b.ref.kind}:${b.ref.id}`);
+      return b.ref.kind === "post" && !r?.visible ? "" : r?.title ?? "";
+    }
     if (b.type === "map") return [b.point ? ctx?.points.get(b.point)?.name : "", b.caption].filter(Boolean).join(" · ");
     return "";
   }).filter((x) => x && x.trim()).join("\n\n");
 }
 export function blocksForEditor(blocks, ctx) {
+  // 공개되지 않은 게시글(비공개·대기·숨김)을 가리키는 참조는 제목·주소를 싣지 않는다 — 글 보기 응답(blocks)으로 제목이 새지 않게 (2026-11-30)
+  const refOf = (ref) => {
+    const r = ctx.refs.get(`${ref.kind}:${ref.id}`);
+    return ref.kind === "post" && !r?.visible ? void 0 : r;
+  };
   return blocks.map((b) => {
     if (b.type === "image") {
       const { media_id, key, ...rest } = b;
@@ -593,17 +603,17 @@ export function blocksForEditor(blocks, ctx) {
       };
     }
     if (b.type === "imageref" && b.ref) {
-      const r = ctx.refs.get(`${b.ref.kind}:${b.ref.id}`);
+      const r = refOf(b.ref);
       const items = ctx.imgrefs.get(`${b.ref.kind}:${b.ref.id}:${b.block}`) ?? [];
       const thumbs = items.map((it) => it.media_id ? ctx.media.get(it.media_id)?.url : it.key ? ctx.keys.get(it.key)?.url : void 0).filter(Boolean);
       return { ...b, view_title: r?.title ?? null, view_href: r?.href ?? null, view_kind: r?.kindLabel ?? null, view_thumbs: thumbs };
     }
     if (b.type === "quote" && b.source_ref) {
-      const r = ctx.refs.get(`${b.source_ref.kind}:${b.source_ref.id}`);
+      const r = refOf(b.source_ref);
       return { ...b, view_title: r?.title ?? null, view_href: r?.href ?? null, view_kind: r?.kindLabel ?? null };
     }
     if (b.type === "link" && b.ref) {
-      const r = ctx.refs.get(`${b.ref.kind}:${b.ref.id}`);
+      const r = refOf(b.ref);
       return { ...b, view_title: r?.title ?? null, view_href: r?.href ?? null, view_kind: r?.kindLabel ?? null };
     }
     if (b.type === "map" && b.point) {
