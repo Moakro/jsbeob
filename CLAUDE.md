@@ -48,8 +48,9 @@ pnpm library:export-scripture --out <폴더> [--remote] [--library ~/GenMedia]
   ```bash
   cd jsbeob-api
   npx wrangler d1 execute jsbeob-db -c wrangler.toml --local --command "SELECT COUNT(*) FROM sqlite_master"
-  npx wrangler d1 execute jsbeob-db -c wrangler.toml --local --file=migrations/<파일>.sql   # 마이그레이션 적용
+  npx wrangler d1 execute jsbeob-db -c wrangler.toml --local --file=migrations/<파일>.sql   # 마이그레이션 하나만 적용
   ```
+- **로컬 D1 을 최신 마이그레이션까지 한 번에: `pnpm db:local:migrate`** (최상위에서, API dev 서버를 내린 상태로. `--dry` 는 미리보기). 로컬 전용·여러 번 돌려도 안전 — 적용 기록은 로컬 DB 의 `_local_migrations`, 기록 없는 파일은 스키마를 보고 이미 적용됐으면 건너뜀. 빈 DB 는 schema.sql + 데이터 문장. 새 worktree 준비 때 자동 실행된다. 새 마이그레이션은 데이터 문장도 다시 돌려 같은 결과가 되게 쓰고, 이름순이 아닌 순서가 필요하면 머리 주석에 `<파일>.sql 다음에 적용` 을 적는다.
 - 스키마를 바꾸면 `jsbeob-api/migrations/` 에 SQL 을 추가하고 `schema.sql` 도 맞춘다.
 - 시험: `pnpm dev:api` 를 띄워 `curl http://localhost:<API 포트>/api/...`, 끝나면 내리고 포트가 비었는지 확인.
 
@@ -62,9 +63,9 @@ pnpm library:export-scripture --out <폴더> [--remote] [--library ~/GenMedia]
 ## worktree 규칙
 - main(원래 폴더 `~/Dev/svelte/jsbeob`)에서는 작업하지 않는다. 작업마다 Orca worktree 를 새로 만들고, 머지 후 지운다.
 - 새 worktree 준비는 `orca.yaml` 의 `scripts.setup` 이 자동으로 한다 (첫 실행 때 Orca 가 승인을 묻는다):
-  `pnpm install --frozen-lockfile` → `scripts/worktree-setup.sh`
+  `pnpm install --frozen-lockfile` → `scripts/worktree-setup.sh` → `pnpm db:local:migrate`(실패해도 준비는 계속, 메시지만)
   - 본 저장소에서 `.env`, `jsbeob-api/.dev.vars` 를 없을 때만 복사
   - 로컬 D1·R2(`jsbeob-api/.wrangler/state`)를 비어 있을 때만 복사 (덮어쓰기: `pnpm setup:worktree --force`)
   - `.dev-ports` 에 이 worktree 전용 포트 쌍 기록 (없을 때만)
-- 수동 실행: `pnpm setup:worktree`. 복사한 DB 에는 이 브랜치의 새 마이그레이션이 없으니 직접 적용한다.
+- 수동 실행: `pnpm setup:worktree` → `pnpm db:local:migrate`(복사한 DB 에 빠진 마이그레이션 적용).
 - 비밀값(`.env`, `.dev.vars`)의 내용은 커밋·PR·로그·채팅에 쓰지 않는다. 파일 이름만 다룬다.
