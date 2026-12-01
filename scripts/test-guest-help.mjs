@@ -5,8 +5,10 @@
 //  - 비회원 글 본인 확인 /api/posts/:id/guest (이름+비밀번호, 같은 403 문구, 틀림 한도, 30분 수정·삭제)
 //  - 운영진(80) 이상의 문의 게시판 비공개 글 보기·답글·검색, 그 밖의 권한은 그대로
 //  - /api/me help_new(운영진 이상에게만, 운영진 답글 없는 문의 글 수)
+//  - (2026-11-30 보안 보강) 비공개 글 목록 가리기 허용 칸만(lead_heading 없음), 글별 is_private 로 링크 고르기·카드·역링크·최근 댓글 제외,
+//    비회원 글 한도의 원자적 증가(동시 요청)·네트워크 한도(gnet:)·전체 한도 100
 // 로컬 D1 에 시험 계정(local-dev-l20·l80·admin)을 만들고, 시험으로 만든 글·댓글은 끝에 지운다.
-// 오늘 날짜의 비회원 횟수 기록(rate_limits gpost:·gpw:)은 시험 동안 비웠다가 끝에 원래 값으로 되돌린다.
+// 오늘 날짜의 비회원 횟수 기록(rate_limits gpost:·gnet:·gpw:)은 시험 동안 비웠다가 끝에 원래 값으로 되돌린다.
 // 운영(--remote)은 건드리지 않는다. Turnstile 은 Cloudflare 공식 '항상 통과' 테스트 비밀 키일 때만 돈다(실제 키면 멈춤).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -98,7 +100,7 @@ const meOf = async (c) => (await call("/api/me", { c })).data.user;
 const stamp = `gh${Date.now().toString(36)}`;
 const made = { posts: [] };
 const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-const RL_WHERE = `day=${q(today)} AND (key LIKE 'gpost:%' OR key LIKE 'gpw:%')`;
+const RL_WHERE = `day=${q(today)} AND (key LIKE 'gpost:%' OR key LIKE 'gnet:%' OR key LIKE 'gpw:%')`;
 const savedRL = rows(`SELECT key, day, n FROM rate_limits WHERE ${RL_WHERE}`);
 d1(`DELETE FROM rate_limits WHERE ${RL_WHERE}`);
 
@@ -140,6 +142,10 @@ try {
   check("DB: 글쓴이 guest · 비공개 · 이름 저장", g1row?.author_id === "guest" && g1row?.is_private === 1 && g1row?.guest_name === "홍길동");
   check("DB: 비밀번호는 PBKDF2 해시(평문 없음)", /^pbkdf2\$\d+\$/.test(g1row?.guest_pw_hash ?? "") && !g1row.guest_pw_hash.includes("pw-1234"));
   check("비회원 글쓰기 → 횟수 기록 2줄(IP·전체)", rows(`SELECT COUNT(*) AS n FROM rate_limits WHERE day=${q(today)} AND key LIKE 'gpost:%'`)[0].n === 2);
+  check("비회원 글쓰기 → 네트워크 기록 1줄(gnet:, IP 원문 없음)", (() => {
+    const r = rows(`SELECT key, n FROM rate_limits WHERE day=${q(today)} AND key LIKE 'gnet:%'`);
+    return r.length === 1 && r[0].n === 1 && !r[0].key.includes("203.0.113");
+  })());
 
   // ── 비회원 글 보기: 쿠키 있음/없음
   const own = await call(`/api/posts/${g1id}`, { c: `jb_gpass=${g1pass}` });
@@ -335,17 +341,71 @@ try {
   d1(`UPDATE rate_limits SET n=9 WHERE day=${q(today)} AND key=${q(gpw[0]?.key)}`);
   check("틀림 9번이면 맞는 값으로 열림", (await unlock(g2id, "이몽룡", "pw-5678")).status === 200);
 
-  // 비회원 글쓰기: IP 하루 3건, 전체 하루 30건
+  // 비회원 글쓰기: IP 하루 3건, 네트워크 하루 5건, 전체 하루 100건 (2026-11-30)
   const gp = rows(`SELECT key, n FROM rate_limits WHERE day=${q(today)} AND key LIKE 'gpost:%'`);
   const ipRow = gp.find((r) => r.key !== "gpost:all");
+  const netKey = rows(`SELECT key FROM rate_limits WHERE day=${q(today)} AND key LIKE 'gnet:%'`)[0]?.key;
   check("글쓰기 기록: IP 2건·전체 2건", ipRow?.n === 2 && gp.find((r) => r.key === "gpost:all")?.n === 2, JSON.stringify(gp));
   d1(`UPDATE rate_limits SET n=3 WHERE day=${q(today)} AND key=${q(ipRow?.key)}`);
   const lim3 = await call("/api/posts", { method: "POST", json: guest() });
   check("IP 하루 3건 뒤 → 429 daily_limit", lim3.status === 429 && lim3.data.code === "daily_limit");
-  d1(`UPDATE rate_limits SET n=0 WHERE day=${q(today)} AND key=${q(ipRow?.key)}; UPDATE rate_limits SET n=30 WHERE day=${q(today)} AND key='gpost:all'`);
-  const lim30 = await call("/api/posts", { method: "POST", json: guest() });
-  check("전체 하루 30건 뒤 → 429 daily_limit", lim30.status === 429 && lim30.data.code === "daily_limit");
+  // 동시 요청 경쟁: IP 2건 상태에서 3개를 한꺼번에 보내면 정확히 1개만 저장
+  d1(`UPDATE rate_limits SET n=2 WHERE day=${q(today)} AND key=${q(ipRow?.key)}; UPDATE rate_limits SET n=0 WHERE day=${q(today)} AND key=${q(netKey)}`);
+  const race = await Promise.all([1, 2, 3].map((i) => call("/api/posts", { method: "POST", json: guest({ title: `동시 ${i} ${stamp}` }) })));
+  for (const r of race) if (r.data?.id) made.posts.push(r.data.id);
+  const raceOk = race.filter((r) => r.status === 200).length;
+  const ipAfter = rows(`SELECT n FROM rate_limits WHERE day=${q(today)} AND key=${q(ipRow?.key)}`)[0]?.n;
+  check("동시 3건(IP 남은 1건) → 정확히 1건 저장, 나머지 429", raceOk === 1 && race.filter((r) => r.status === 429).length === 2, race.map((r) => r.status).join(","));
+  check("동시 요청 뒤 IP 기록은 한도(3) 그대로", ipAfter === 3, String(ipAfter));
+  check("동시 요청으로 생긴 글 1건", rows(`SELECT COUNT(*) AS n FROM posts WHERE author_id='guest' AND title LIKE ${q(`동시 % ${stamp}`)}`)[0].n === 1);
+  // 네트워크 한도 5
+  d1(`UPDATE rate_limits SET n=0 WHERE day=${q(today)} AND key=${q(ipRow?.key)}; UPDATE rate_limits SET n=5 WHERE day=${q(today)} AND key=${q(netKey)}`);
+  const lim5 = await call("/api/posts", { method: "POST", json: guest() });
+  check("같은 네트워크 하루 5건 뒤 → 429 daily_limit", lim5.status === 429 && lim5.data.code === "daily_limit");
+  // 전체 한도 100 (99 면 통과, 100 이면 거절)
+  d1(`UPDATE rate_limits SET n=0 WHERE day=${q(today)} AND key=${q(netKey)}; UPDATE rate_limits SET n=99 WHERE day=${q(today)} AND key='gpost:all'`);
+  const ok99 = await call("/api/posts", { method: "POST", json: guest({ title: `전체99 ${stamp}` }) });
+  if (ok99.data?.id) made.posts.push(ok99.data.id);
+  check("전체 99건이면 → 200", ok99.status === 200, JSON.stringify(ok99.data));
+  d1(`UPDATE rate_limits SET n=0 WHERE day=${q(today)} AND key=${q(ipRow?.key)}; UPDATE rate_limits SET n=0 WHERE day=${q(today)} AND key=${q(netKey)}`);
+  const lim100 = await call("/api/posts", { method: "POST", json: guest() });
+  check("전체 하루 100건 뒤 → 429 daily_limit", lim100.status === 429 && lim100.data.code === "daily_limit");
+  check("거절된 요청은 기록을 올리지 않음(전체 100 그대로)", rows(`SELECT n FROM rate_limits WHERE day=${q(today)} AND key='gpost:all'`)[0]?.n === 100);
   check("한도 거절 때 글이 안 생김", rows(`SELECT COUNT(*) AS n FROM posts WHERE author_id='guest' AND title=${q(`비회원 문의 ${stamp}`)} AND status='published'`)[0].n === 0);
+  // ── 글별 비공개(is_private) — 게시판 설정(private_posts)이 없는 게시판에 놓인 비공개 글도 밖으로 안 샌다 (2026-11-30)
+  {
+    const pid = `${stamp}-priv`;
+    const pubId = `${stamp}-pub`;
+    const art = rows("SELECT id FROM articles WHERE status='published' LIMIT 1")[0]?.id;
+    const blocks = JSON.stringify([{ id: "h1", type: "heading", text: `첫소제목 ${stamp}` }, { id: "t1", type: "text", text: `비공개 본문 ${stamp}` }]);
+    const pubBlocks = JSON.stringify([{ id: "l1", type: "link", ref: { kind: "post", id: pid } }]);
+    made.posts.push(pid, pubId);
+    d1(
+      `INSERT INTO posts (id, board, title, body_md, body_html, body_blocks, author_id, is_private, status) VALUES ` +
+        `(${q(pid)}, 'orialter', ${q(`비공개제목 ${stamp}`)}, ${q(`비공개 본문 ${stamp}`)}, '', ${q(blocks)}, 'local-dev-l20', 1, 'published'), ` +
+        `(${q(pubId)}, 'orialter', ${q(`공개 ${stamp}-x`)}, '', '', ${q(pubBlocks)}, 'local-dev-l20', 0, 'published'); ` +
+        `INSERT INTO comments (id, target_type, target_id, user_id, body, body_html, type, status) VALUES (${q(`${stamp}-c`)}, 'post', ${q(pid)}, 'local-dev-l20', ${q(`비공개댓글 ${stamp}`)}, ${q(`비공개댓글 ${stamp}`)}, 'memo', 'published')` +
+        (art ? `; INSERT INTO content_refs (from_type, from_id, block_id, to_type, to_id) VALUES ('post', ${q(pid)}, 't1', 'article', ${q(art)})` : ""),
+    );
+    const leak = (d) => JSON.stringify(d).includes(`비공개제목 ${stamp}`) || JSON.stringify(d).includes(`첫소제목 ${stamp}`) || JSON.stringify(d).includes(`비공개 본문 ${stamp}`);
+    const lst = await call("/api/posts?board=orialter&limit=50");
+    const item = (lst.data.posts ?? []).find((p) => p.id === pid);
+    check("목록(비회원): 비공개 글은 잠김 + lead_heading·excerpt 없음", !!item && item.locked === true && !("lead_heading" in item) && !("excerpt" in item) && !leak(lst.data), JSON.stringify(item));
+    const lstOwn = await call("/api/posts?board=orialter&limit=50", { c: c20 });
+    check("목록(글쓴이): 본인은 첫 소제목까지 그대로", (lstOwn.data.posts ?? []).find((p) => p.id === pid)?.lead_heading === `첫소제목 ${stamp}`);
+    const sr = await call(`/api/content/search?q=${encodeURIComponent(`비공개제목 ${stamp}`)}&kinds=post`);
+    check("링크 고르기 검색: 비공개 글 제외", sr.status === 200 && !(sr.data.items ?? []).some((i) => i.id === pid), JSON.stringify(sr.data));
+    const cd = await call(`/api/content/card?kind=post&id=${encodeURIComponent(pid)}`);
+    check("카드: 비공개 글 → 404", cd.status === 404 && !leak(cd.data), String(cd.status));
+    if (art) {
+      const bl = await call(`/api/content/backlinks?kind=article&id=${encodeURIComponent(art)}`);
+      check("역링크: 비공개 글 제외", bl.status === 200 && !JSON.stringify(bl.data).includes(pid), JSON.stringify(bl.data).slice(0, 200));
+    }
+    const rc = await call("/api/comments/recent?limit=100");
+    check("최근 댓글: 비공개 글의 댓글 제외", rc.status === 200 && !JSON.stringify(rc.data).includes(`비공개댓글 ${stamp}`));
+    const pv = await call(`/api/posts/${pubId}`);
+    check("공개 글의 링크 블록: 비공개 글 제목 대신 '공개되지 않은 자료'", pv.status === 200 && !leak(pv.data) && JSON.stringify(pv.data).includes("공개되지 않은 자료"), JSON.stringify(pv.data).slice(0, 300));
+  }
   check("회원 글쓰기는 비회원 한도와 무관", (await (async () => {
     const r = await call("/api/posts", { c: c20, method: "POST", json: { board: "help", title: `한도 뒤 회원 ${stamp}`, body: "x", is_private: true } });
     const id = r.data.id ?? r.data.post?.id;
@@ -356,7 +416,7 @@ try {
   // ── 정리(시험 데이터) — 글·댓글·조회 기록 지우고 오늘 횟수 기록 되돌림
   const ids = made.posts.filter(Boolean).map(q).join(",") || "''";
   d1(
-    `DELETE FROM comments WHERE target_type='post' AND target_id IN (${ids}); DELETE FROM post_views WHERE post_id IN (${ids}); ` +
+    `DELETE FROM comments WHERE target_type='post' AND target_id IN (${ids}); DELETE FROM content_refs WHERE from_type='post' AND from_id IN (${ids}); DELETE FROM post_views WHERE post_id IN (${ids}); ` +
       `DELETE FROM events WHERE source_post_id IN (${ids}); DELETE FROM posts WHERE id IN (${ids}); DELETE FROM rate_limits WHERE ${RL_WHERE}` +
       savedRL.map((r) => `; INSERT INTO rate_limits (key, day, n) VALUES (${q(r.key)}, ${q(r.day)}, ${Number(r.n)})`).join(""),
   );

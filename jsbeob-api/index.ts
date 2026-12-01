@@ -44,7 +44,7 @@ import { branchCodeSet, handleBranches } from "./branch";
 import { handleLegacy } from "./legacy";
 import { handleReports, openReportCount } from "./reports";
 import { stripImageMeta } from "./image-meta";
-import { GUEST_AUTHOR, GUEST_POSTS_PER_DAY, GUEST_POSTS_PER_IP, GUEST_PW_FAILS_PER_IP, clientIp, hashGuestPassword, ipKey, rateBump, rateCount, verifyGuestPassword, verifyTurnstile } from "./guest";
+import { GUEST_AUTHOR, GUEST_POSTS_PER_DAY, GUEST_POSTS_PER_IP, GUEST_POSTS_PER_NET, GUEST_PW_FAILS_PER_IP, clientIp, hashGuestPassword, ipKey, ipNet, rateBump, rateCount, rateGiveBack, rateTake, verifyGuestPassword, verifyTurnstile } from "./guest";
 import { checkIntakeForPost, handleIntake, handleIntakeWorker, intakePublishStmt, purgeExpiredIntakes } from "./intake";
 
 const COOKIE_NAME = "jb_session";
@@ -887,7 +887,7 @@ async function recentFeed(req, env) {
   const before = url.searchParams.get("before");
   const where = ["c.status='published'", "c.parent_id IS NULL"];
   const args = [];
-  where.push(`NOT (c.target_type='post' AND c.target_id IN (SELECT id FROM posts WHERE board IN (${PRIVATE_BOARDS_SQL})))`);
+  where.push(`NOT (c.target_type='post' AND c.target_id IN (SELECT id FROM posts WHERE is_private = 1 OR status <> 'published' OR board IN (${PRIVATE_BOARDS_SQL})))`);
   if (before) {
     where.push("c.created_at < ?");
     args.push(before);
@@ -2839,18 +2839,28 @@ async function createGuestPost(req, env) {
   if (!text) return json({ error: "본문을 입력하세요" }, 400);
   if (text.length > 2e4) return json({ error: "본문이 너무 깁니다" }, 400);
   const ip = clientIp(req);
-  const ipk = `gpost:${await ipKey(env.AUTH_SECRET, ip)}`;
-  if ((await rateCount(env.DB, ipk)) >= GUEST_POSTS_PER_IP || (await rateCount(env.DB, "gpost:all")) >= GUEST_POSTS_PER_DAY) {
-    return json({ error: "오늘은 더 남길 수 없습니다. 내일 다시 남겨 주세요.", code: "daily_limit" }, 429);
-  }
+  // 한도: IP · 같은 네트워크 · 전체 (guest.ts GUEST_POSTS_PER_*). 횟수에는 IP 원문이 아니라 해시만 남긴다.
+  const limits: [string, number][] = [
+    [`gpost:${await ipKey(env.AUTH_SECRET, ip)}`, GUEST_POSTS_PER_IP],
+    [`gnet:${await ipKey(env.AUTH_SECRET, ipNet(ip))}`, GUEST_POSTS_PER_NET],
+    ["gpost:all", GUEST_POSTS_PER_DAY]
+  ];
+  const dailyLimit = () => json({ error: "오늘은 더 남길 수 없습니다. 내일 다시 남겨 주세요.", code: "daily_limit" }, 429);
+  // 먼저 읽기만 해서 이미 넘었으면 Turnstile 확인 없이 거절(빠른 길). 실제 판정은 아래 rateTake(원자적 증가)가 한다.
+  for (const [k, max] of limits) if ((await rateCount(env.DB, k)) >= max) return dailyLimit();
+  // Turnstile 을 통과한 요청만 횟수를 쓴다 — 토큰 없는 요청으로 남의 한도(전체)를 소진할 수 없게
   if (!(await verifyTurnstile(env, body.turnstile_token, ip))) return json({ error: "자동 입력 방지 확인에 실패했습니다. 다시 시도해 주세요.", code: "turnstile" }, 403);
+  if (!(await rateTake(env.DB, limits))) return dailyLimit();
   const id = uuid();
-  await env.DB.prepare(
-    `INSERT INTO posts (id, board, category, title, body_md, body_html, author_id, is_private, guest_name, guest_pw_hash)
-     VALUES (?, ?, NULL, ?, ?, ?, ?, 1, ?, ?)`
-  ).bind(id, bc.key, title, text, renderNewsMarkdown(text), GUEST_AUTHOR, gf.name, await hashGuestPassword(gf.pw)).run();
-  await rateBump(env.DB, ipk);
-  await rateBump(env.DB, "gpost:all");
+  try {
+    await env.DB.prepare(
+      `INSERT INTO posts (id, board, category, title, body_md, body_html, author_id, is_private, guest_name, guest_pw_hash)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, 1, ?, ?)`
+    ).bind(id, bc.key, title, text, renderNewsMarkdown(text), GUEST_AUTHOR, gf.name, await hashGuestPassword(gf.pw)).run();
+  } catch (e) {
+    await rateGiveBack(env.DB, limits.map(([k]) => k));
+    throw e;
+  }
   // 쓴 사람은 바로 자기 글을 본다
   return json({ ok: true, id }, 200, { "Set-Cookie": await guestPassCookie(env, id) });
 }
