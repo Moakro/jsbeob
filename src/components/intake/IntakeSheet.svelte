@@ -1,6 +1,7 @@
 <script lang="ts">
   // 올리기 창 — 파일(끌어다 놓기·고르기·사진 찍기·붙여넣기)·메모·주소 → POST /api/intake (2026-11-27 올림함 0단계)
   import ModalFrame from "../ModalFrame.svelte";
+  import { snapshotFile } from "../../lib/blocks";
   import {
     ACCEPT,
     INBOX_PATH,
@@ -63,7 +64,14 @@
         continue;
       }
       const thumb = img && !/\.(heic|heif)$/i.test(file.name) ? URL.createObjectURL(file) : null;
-      picks.push({ k: Math.random().toString(36).slice(2), file, thumb });
+      const k = Math.random().toString(36).slice(2);
+      picks.push({ k, file, thumb });
+      // 사진은 고르는 순간 내용을 떠 둔다 — 올릴 때 원본이 바뀌어 있으면 못 읽는다(snapshotFile)
+      if (img)
+        snapshotFile(file).then((copy) => {
+          const p = picks.find((x) => x.k === k);
+          if (p) p.file = copy;
+        });
     }
     resetKey();
   }

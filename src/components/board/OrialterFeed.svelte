@@ -14,7 +14,7 @@
     type MeUser,
     type PostSummary,
   } from "../../lib/api";
-  import { uploadImage } from "../../lib/blocks";
+  import { snapshotFiles, uploadImage } from "../../lib/blocks";
   import { MAX_PHOTOS, ORIALTER_BOARD, splitYouTube } from "../../lib/orialter";
   import { confirmDialog } from "../../lib/confirm";
   import { shareLink } from "../../lib/share";
@@ -431,16 +431,19 @@
     edit = null;
   }
 
-  function pickEditFiles(e: Event) {
+  async function pickEditFiles(e: Event) {
     if (!edit) return;
     const input = e.target as HTMLInputElement;
-    const picked = [...(input.files ?? [])];
+    const raw = [...(input.files ?? [])];
+    input.value = "";
+    // 고르는 순간 내용을 떠 둔다 — 올릴 때 원본이 바뀌어 있으면 못 읽는다(snapshotFile)
+    const picked = await snapshotFiles(raw.slice(0, Math.max(0, MAX_PHOTOS - edit.keep.length - edit.files.length)));
+    if (!edit) return;
     const room = Math.max(0, MAX_PHOTOS - edit.keep.length - edit.files.length);
     edit.files = [
       ...edit.files,
       ...picked.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) })),
     ];
-    input.value = "";
   }
 
   function dropEdit(kind: "keep" | "files", i: number) {

@@ -3,7 +3,7 @@
   // 글 + 사진(앨범·파일 또는 카메라로 바로 촬영, 최대 MAX_PHOTOS) → 제목 없이 바로 게시. 권한·하루 상한은 API 가 검사한다.
   // 사진은 브라우저에서 WebP 로 다시 저장해 올리므로 찍은 위치(EXIF GPS)가 빠진다(서버도 한 번 더 지움).
   import { api } from "../../lib/api";
-  import { uploadImage } from "../../lib/blocks";
+  import { snapshotFiles, uploadImage } from "../../lib/blocks";
   import { MAX_PHOTOS, ORIALTER_BOARD, orialterBlocks, splitYouTube } from "../../lib/orialter";
 
   let {
@@ -40,12 +40,14 @@
     });
   }
 
-  function pickFiles(e: Event) {
+  async function pickFiles(e: Event) {
     const input = e.target as HTMLInputElement;
-    const picked = [...(input.files ?? [])];
+    const raw = [...(input.files ?? [])];
+    input.value = "";
+    // 고르는 순간 내용을 떠 둔다 — 올릴 때 원본이 바뀌어 있으면 못 읽는다(snapshotFile)
+    const picked = await snapshotFiles(raw.slice(0, Math.max(0, MAX_PHOTOS - files.length)));
     const room = MAX_PHOTOS - files.length;
     files = [...files, ...picked.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) }))];
-    input.value = "";
   }
 
   function dropFile(i: number) {

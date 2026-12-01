@@ -2,7 +2,7 @@
   // 사진 창고 — 사진 올리기(끌어다 놓기)·찾기·정보 편집(mode="manage"), 본문에 넣을 사진 고르기(mode="pick").
   // 복원(2026-11-01): 배포본 _astro/BlockEditor.*.js 에 함께 묶인 컴포넌트(export M). 파일 이름은 추정.
   import { onMount } from "svelte";
-  import { adminApi, resizeImage, fmtKst } from "../lib/blocks";
+  import { adminApi, resizeImage, fmtKst, snapshotFiles } from "../lib/blocks";
   import { confirmDialog } from "../lib/confirm";
 
   let {
@@ -62,9 +62,9 @@
   }
 
   async function upload(list: FileList | File[]) {
-    const files = [...list].filter(
+    const files = await snapshotFiles([...list].filter(
       (f) => /^image\/(jpeg|png|webp|gif|heic|heif)$/i.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name),
-    );
+    ));
     if (!files.length) {
       error = "사진 파일(jpg·png·webp)만 올릴 수 있습니다.";
       return;
