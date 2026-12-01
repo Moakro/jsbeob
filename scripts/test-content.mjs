@@ -1,0 +1,445 @@
+#!/usr/bin/env node
+// 소식·일정·서재·지도 API 시험 — 로컬 전용. `pnpm dev`(또는 dev:api)를 띄운 뒤 `pnpm test:content`.
+// 대상:
+//  1) 소식(news 게시판)·공지·일정: 글 쓰기/수정/삭제 권한(관리자·편집진 60·일반 20·비회원), 공지 고정은 관리자만,
+//     일정 블록 → 달력 일정(events) 생성·수정·삭제 반영, 달력 일정 API(/api/events) 권한
+//  2) 글 상태 노출: 공개/대기(pending)/비공개(hidden) — 목록엔 공개·대기만(대기는 관리자·글쓴이만, with_hidden=1),
+//     hidden 은 주소로만(관리자·글쓴이), 대기 글 수 배지(/api/posts?pending_count=1), 대기·숨김 글의 일정은 달력에서 빠짐
+//  3) 서재(articles): 도서 목록 순서(법종교 도서 먼저, 나머지 가나다 — 화면 공용 규칙 libraryOrder 로 정렬해 확인),
+//     공개/비공개(draft) 노출, 책·장 본문 조회, 장은 책 상태를 따름
+//  4) 지도: map-points·태그(테마)·카드 API — 태그의 장소 순서·구분선(sep_before)·테마 글(theme_post), 4대성지 같은 기존 태그 응답 모양
+//  5) 비회원 페이지 캐시: 쓰기 요청 뒤 콘텐츠 버전을 올리는 규칙(src/lib/page-cache.ts changesContent·isCacheable)
+//     — astro dev 에서는 페이지 캐시가 꺼져 있어 실제 HIT/MISS 는 여기서 보지 않는다(jsbeob-local-prod-verify 로 확인)
+// 로컬 D1 에 시험 계정(local-dev-l20·l60·admin)을 만들고, 시험으로 만든 글·일정·책·지도 장소·태그는 끝에 지운다.
+// 운영(--remote)·외부 서비스는 부르지 않는다. 대기(pending) 상태는 API 로 만드는 길이 없어 로컬 D1 로 바꾼다.
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadDevPorts } from "./dev-ports.mjs";
+import { libraryOrder } from "../src/lib/content-types.ts";
+import { changesContent, isCacheable } from "../src/lib/page-cache.ts";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const API = `http://localhost:${loadDevPorts(root).api}`;
+const SITE = `http://localhost:${loadDevPorts(root).site}`;
+
+const cookie = (level) =>
+  /jb_session=[^;"]+/.exec(execFileSync("node", [path.join(root, "scripts/dev-login.mjs"), "--level", String(level)], { encoding: "utf8" }))[0];
+// wrangler 가 안내 글을 앞에 찍을 수 있어 첫 '[' 부터 JSON 으로 읽는다
+const d1 = (sql) => {
+  const out = execFileSync(path.join(root, "node_modules/.bin/wrangler"), ["d1", "execute", "jsbeob-db", "--local", "-c", "wrangler.toml", "--json", "--command", sql], {
+    cwd: path.join(root, "jsbeob-api"),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  return JSON.parse(out.slice(out.indexOf("[")));
+};
+const rows = (sql) => d1(sql)[0].results;
+const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+
+// API 가 떠 있는가
+try {
+  await fetch(`${API}/api/me`);
+} catch {
+  console.error(`API(${API})에 닿지 않습니다. 먼저 pnpm dev(또는 pnpm dev:api)를 띄우세요.`);
+  process.exit(2);
+}
+
+let pass = 0;
+let fail = 0;
+function check(name, ok, extra = "") {
+  if (ok) pass++;
+  else fail++;
+  console.log(`${ok ? "✓" : "✗"} ${name}${ok || !extra ? "" : `  — ${extra}`}`);
+}
+const section = (t) => console.log(`\n── ${t}`);
+async function call(p, { c, method = "GET", json } = {}) {
+  const go = () =>
+    fetch(API + p, {
+      method,
+      body: json === undefined ? undefined : JSON.stringify(json),
+      headers: {
+        ...(c ? { Cookie: c } : {}),
+        ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+        Origin: SITE,
+        "User-Agent": "Mozilla/5.0 (jsbeob test-content)",
+      },
+    });
+  // wrangler d1 명령(수 초)을 사이에 부르면 쉬던 연결이 닫혀 있을 수 있다 — GET 만 한 번 다시
+  const res = await go().catch((e) => (method === "GET" ? go() : Promise.reject(e)));
+  const ct = res.headers.get("Content-Type") ?? "";
+  const data = ct.includes("json") ? await res.json() : await res.text();
+  return { res, data, status: res.status };
+}
+const idOf = (r) => r.data?.id ?? r.data?.post?.id ?? r.data?.item?.id ?? null;
+
+const stamp = `ct${Date.now().toString(36)}`;
+const made = { posts: [], events: [], articles: [], points: [], tags: [] };
+const c20 = cookie(20);
+const c60 = cookie(60);
+const c100 = cookie(100);
+const U60 = "local-dev-l60";
+
+// 일정 블록 날짜는 먼 미래(다른 일정과 안 겹치게)
+const D = (n) => `2099-0${Math.floor(n / 28) + 1}-${String((n % 28) + 1).padStart(2, "0")}`;
+const sch = (id, start, end, label) => ({ id, type: "schedule", start, ...(end ? { end } : {}), ...(label ? { label } : {}) });
+const txt = (id, text) => ({ id, type: "text", text });
+const newsPost = (c, o = {}) =>
+  call("/api/posts", { c, method: "POST", json: { board: "news", title: `시험 소식 ${stamp}`, blocks: [txt("txt_a1", `본문 ${stamp}`)], ...o } });
+const eventsOf = (pid) => rows(`SELECT title, start_date, end_date, category, is_public, source_block_id FROM events WHERE source_post_id=${q(pid)} ORDER BY start_date`);
+const listIds = async (qs, c) => ((await call(`/api/posts?${qs}`, { c })).data.posts ?? []).map((p) => p.id);
+const evRange = `/api/events?from=${D(0)}&to=2099-12-31`;
+const evTitles = async (c) => ((await call(evRange, { c })).data.events ?? []).map((e) => e.title);
+
+try {
+  // ════════════════════════════════════════════════════════════
+  section("1. 소식 글쓰기 권한·공지·일정 블록");
+  check("비회원 소식 글쓰기 → 401", (await newsPost(null)).status === 401);
+  check("일반(20) 소식 글쓰기 → 403", (await newsPost(c20)).status === 403);
+
+  // 편집진(60): 일정 블록 두 개(하나는 이름 없음 → 글 제목), 공지 고정 요청은 무시
+  const e1 = await newsPost(c60, {
+    title: `편집진 소식 ${stamp}`,
+    notice: true,
+    blocks: [txt("txt_a1", `편집진 본문 ${stamp}`), sch("sch_a1", D(1), D(3), `행사 ${stamp}`), sch("sch_a2", D(10))],
+  });
+  const p60 = idOf(e1);
+  if (p60) made.posts.push(p60);
+  check("편집진(60) 소식 글쓰기(일정 블록 2개) → 200", e1.status === 200 && !!p60, JSON.stringify(e1.data));
+  check("편집진(60)의 공지 고정(notice) 요청은 무시", rows(`SELECT is_pinned FROM posts WHERE id=${q(p60)}`)[0]?.is_pinned === 0);
+  let ev = eventsOf(p60);
+  check(
+    "일정 블록 → events 2개(이름·기간·공개·'일정' 분류·블록 id)",
+    ev.length === 2 &&
+      ev[0].title === `행사 ${stamp}` && ev[0].start_date === D(1) && ev[0].end_date === D(3) && ev[0].source_block_id === "sch_a1" &&
+      ev[1].title === `편집진 소식 ${stamp}` && ev[1].start_date === D(10) && ev[1].end_date === null &&
+      ev.every((e) => e.is_public === 1 && e.category === "일정"),
+    JSON.stringify(ev),
+  );
+  const g60 = await call(`/api/posts/${p60}`);
+  check("글 보기: period = 일정 기간(첫 시작~마지막 끝)", g60.data.post?.period?.start === D(1) && g60.data.post?.period?.end === D(10), JSON.stringify(g60.data.post?.period));
+  check("공식 게시판: 비회원에게 글쓴이는 공식 이름·실제 등록자 숨김", g60.data.post?.author?.display_name && g60.data.post?.author_id === null && !("registered_by" in g60.data.post));
+  check("공식 게시판: 관리자에게는 registered_by(실제 등록자)", !!(await call(`/api/posts/${p60}`, { c: c100 })).data.post?.registered_by);
+  check("비회원 달력(/api/events)에 일정이 보임", (await evTitles(null)).includes(`행사 ${stamp}`));
+  check("일반(20) 일정 블록 소식 → 403", (await newsPost(c20, { blocks: [sch("sch_z1", D(1))] })).status === 403);
+  const badSch = await newsPost(c60, { blocks: [sch("sch_b1", D(5), D(2))] });
+  check("일정 끝나는 날이 시작일보다 앞 → 400", badSch.status === 400, JSON.stringify(badSch.data));
+  if (idOf(badSch)) made.posts.push(idOf(badSch));
+
+  // 관리자: 공지 고정
+  const e2 = await newsPost(c100, { title: `관리자 공지 ${stamp}`, notice: true, blocks: [txt("txt_b1", `공지 본문 ${stamp}`), sch("sch_b2", D(20))] });
+  const pAdm = idOf(e2);
+  if (pAdm) made.posts.push(pAdm);
+  check("관리자 소식 글쓰기 + 공지(notice) → 고정됨", e2.status === 200 && rows(`SELECT is_pinned FROM posts WHERE id=${q(pAdm)}`)[0]?.is_pinned === 1);
+  const newsList = (await call("/api/posts?board=news&limit=50")).data.posts ?? [];
+  check("목록: 고정 글이 맨 앞쪽(고정 글끼리 묶음)", newsList.findIndex((p) => p.id === pAdm) < newsList.findIndex((p) => p.id === p60) && newsList.find((p) => p.id === pAdm)?.is_pinned === true);
+  check("목록: 일정 기간(period)이 실림", newsList.find((p) => p.id === p60)?.period?.start === D(1));
+
+  // 수정 권한
+  const upd60 = await call(`/api/posts/${p60}`, {
+    c: c60,
+    method: "PATCH",
+    json: { title: `편집진 소식 고침 ${stamp}`, blocks: [txt("txt_a1", `고친 본문 ${stamp}`), sch("sch_a1", D(4), null, `행사 고침 ${stamp}`)] },
+  });
+  check("편집진(60) 본인 소식 수정(edit_own) → 200", upd60.status === 200, JSON.stringify(upd60.data));
+  ev = eventsOf(p60);
+  check("수정: 일정 블록대로 events 다시 만듦(1개, 새 날짜·이름)", ev.length === 1 && ev[0].start_date === D(4) && ev[0].end_date === null && ev[0].title === `행사 고침 ${stamp}`, JSON.stringify(ev));
+  const evPublic = await evTitles(null);
+  check("달력: 예전 일정은 사라지고 새 일정이 보임", evPublic.includes(`행사 고침 ${stamp}`) && !evPublic.includes(`행사 ${stamp}`));
+  check("편집진(60) 남(관리자)의 소식 수정 → 403", (await call(`/api/posts/${pAdm}`, { c: c60, method: "PATCH", json: { title: "x", blocks: [txt("txt_x1", "x")] } })).status === 403);
+  check("일반(20) 소식 수정 → 403", (await call(`/api/posts/${p60}`, { c: c20, method: "PATCH", json: { title: "x", blocks: [txt("txt_x1", "x")] } })).status === 403);
+  check("비회원 소식 수정 → 401", (await call(`/api/posts/${p60}`, { method: "PATCH", json: { title: "x", blocks: [txt("txt_x1", "x")] } })).status === 401);
+  const updAdm = await call(`/api/posts/${p60}`, { c: c100, method: "PATCH", json: { title: `편집진 소식 고침 ${stamp}`, blocks: [txt("txt_a1", `고친 본문 ${stamp}`)] } });
+  check("관리자 남의 소식 수정 → 200", updAdm.status === 200);
+  check("일정 블록을 모두 빼면 events 0개", eventsOf(p60).length === 0);
+  // 일정 다시 넣기(아래 상태 시험에서 씀)
+  await call(`/api/posts/${p60}`, { c: c60, method: "PATCH", json: { title: `편집진 소식 고침 ${stamp}`, blocks: [txt("txt_a1", `고친 본문 ${stamp}`), sch("sch_a1", D(5), null, `대기 일정 ${stamp}`)] } });
+  check("편집진(60) 다시 일정 블록 → events 1개", eventsOf(p60).length === 1);
+  const pin60 = await call(`/api/posts/${pAdm}`, { c: c60, method: "PATCH", json: { title: "x", notice: false, blocks: [txt("txt_x1", "x")] } });
+  check("편집진(60)은 공지 해제도 못 함(남의 글 403, 고정 그대로)", pin60.status === 403 && rows(`SELECT is_pinned FROM posts WHERE id=${q(pAdm)}`)[0]?.is_pinned === 1);
+
+  // 삭제 권한 — 소식은 delete_own=0: 편집진도 본인 글을 못 지운다
+  check("편집진(60) 본인 소식 삭제 → 403(delete_own 꺼짐)", (await call(`/api/posts/${p60}`, { c: c60, method: "DELETE" })).status === 403);
+  check("일반(20) 소식 삭제 → 403", (await call(`/api/posts/${pAdm}`, { c: c20, method: "DELETE" })).status === 403);
+  check("비회원 소식 삭제 → 401", (await call(`/api/posts/${pAdm}`, { method: "DELETE" })).status === 401);
+  const e3 = await newsPost(c60, { title: `지울 소식 ${stamp}`, blocks: [txt("txt_c1", "x"), sch("sch_c1", D(30), null, `지울 일정 ${stamp}`)] });
+  const pDel = idOf(e3);
+  if (pDel) made.posts.push(pDel);
+  check("관리자 소식 삭제 → 200", (await call(`/api/posts/${pDel}`, { c: c100, method: "DELETE" })).status === 200);
+  check("삭제: 글 상태 deleted + 일정 함께 지움", rows(`SELECT status FROM posts WHERE id=${q(pDel)}`)[0]?.status === "deleted" && eventsOf(pDel).length === 0);
+  check("지운 글 보기 → 404(관리자도)", (await call(`/api/posts/${pDel}`, { c: c100 })).status === 404);
+  check("지운 글 수정 → 404", (await call(`/api/posts/${pDel}`, { c: c100, method: "PATCH", json: { title: "x", blocks: [txt("txt_x1", "x")] } })).status === 404);
+
+  // 달력 일정 API 직접
+  check("비회원 일정 추가 → 401", (await call("/api/events", { method: "POST", json: { title: "x", start_date: D(40) } })).status === 401);
+  check("일반(20) 일정 추가 → 403", (await call("/api/events", { c: c20, method: "POST", json: { title: "x", start_date: D(40) } })).status === 403);
+  check("일정: 끝나는 날이 앞 → 400", (await call("/api/events", { c: c60, method: "POST", json: { title: "x", start_date: D(40), end_date: D(39) } })).status === 400);
+  const ev1 = await call("/api/events", { c: c60, method: "POST", json: { title: `직접 일정 ${stamp}`, start_date: D(40), category: "일정", is_public: true } });
+  const evId = ev1.data.event?.id;
+  if (evId) made.events.push(evId);
+  check("편집진(60) 일정 추가 → 201", ev1.status === 201 && !!evId, JSON.stringify(ev1.data));
+  const ev2 = await call("/api/events", { c: c60, method: "POST", json: { title: `비공개 일정 ${stamp}`, start_date: D(41), category: "일정" } });
+  if (ev2.data.event?.id) made.events.push(ev2.data.event.id);
+  const t0 = await evTitles(null);
+  check("비회원 달력: 공개 일정만(is_public=0 은 안 보임)", t0.includes(`직접 일정 ${stamp}`) && !t0.includes(`비공개 일정 ${stamp}`));
+  const evEd = await call(evRange, { c: c60 });
+  check("편집진(60) 달력: 비공개 일정도 보임 + can_edit", evEd.data.can_edit === true && evEd.data.events.some((e) => e.title === `비공개 일정 ${stamp}`));
+  check("일반(20) 달력: can_edit=false", (await call(evRange, { c: c20 })).data.can_edit === false);
+  check("일반(20) 일정 수정 → 403", (await call(`/api/events/${evId}`, { c: c20, method: "PUT", json: { title: "x" } })).status === 403);
+  const evU = await call(`/api/events/${evId}`, { c: c60, method: "PUT", json: { title: `직접 일정 고침 ${stamp}`, end_date: D(42) } });
+  check("편집진(60) 일정 수정 → 반영", evU.status === 200 && evU.data.event?.title === `직접 일정 고침 ${stamp}` && evU.data.event?.end_date === D(42));
+  check("일정 연례 옵션은 '일정' 분류에 못 씀 → 400", (await call(`/api/events/${evId}`, { c: c60, method: "PUT", json: { is_annual: true, category: "일정" } })).status === 400);
+  check("일반(20) 일정 삭제 → 403", (await call(`/api/events/${evId}`, { c: c20, method: "DELETE" })).status === 403);
+  check("편집진(60) 일정 삭제 → 200, 다시 삭제 → 404", (await call(`/api/events/${evId}`, { c: c60, method: "DELETE" })).status === 200 && (await call(`/api/events/${evId}`, { c: c60, method: "DELETE" })).status === 404);
+
+  // ════════════════════════════════════════════════════════════
+  section("2. 글 상태 노출 — 공개 / 대기(pending) / 비공개(hidden)");
+  const badge = async (c) => (await call("/api/posts?pending_count=1", { c })).data.pending;
+  const b60before = await badge(c60);
+  const b100before = await badge(c100);
+  d1(`UPDATE posts SET status='pending' WHERE id=${q(p60)}`); // 대기는 API 로 만드는 길이 없어 DB 로
+  const dbPendAll = rows("SELECT COUNT(*) AS n FROM posts WHERE status='pending'")[0].n;
+  const dbPend60 = rows(`SELECT COUNT(*) AS n FROM posts WHERE status='pending' AND author_id=${q(U60)}`)[0].n;
+  check("배지: 비회원 → 0", (await badge(null)) === 0);
+  check("배지: 일반(20) → 본인 대기 글 수(DB 와 같음)", (await badge(c20)) === rows("SELECT COUNT(*) AS n FROM posts WHERE status='pending' AND author_id='local-dev-l20'")[0].n);
+  check("배지: 글쓴이(60) → 본인 대기 글 수 +1", (await badge(c60)) === dbPend60 && dbPend60 === b60before + 1, `${b60before} → ${await badge(c60)} (DB ${dbPend60})`);
+  check("배지: 관리자 → 전체 대기 글 수 +1", (await badge(c100)) === dbPendAll && dbPendAll === b100before + 1, `${b100before} → ${await badge(c100)} (DB ${dbPendAll})`);
+  check("배지: board=news 로 좁혀도 셈", (await call("/api/posts?board=news&pending_count=1", { c: c100 })).data.pending >= 1);
+
+  const L = "board=news&limit=50";
+  const LH = `${L}&with_hidden=1`;
+  check("목록(비회원, with_hidden): 대기 글 없음", !(await listIds(LH, null)).includes(p60));
+  check("목록(일반 20, with_hidden): 남의 대기 글 없음", !(await listIds(LH, c20)).includes(p60));
+  const own = ((await call(`/api/posts?${LH}`, { c: c60 })).data.posts ?? []).find((p) => p.id === p60);
+  check("목록(글쓴이 60, with_hidden): 대기 글 보임 + is_pending·is_hidden", !!own && own.is_pending === true && own.is_hidden === true, JSON.stringify(own));
+  check("목록(글쓴이 60, with_hidden 없음 = 첫 화면 소식 상자): 대기 글 없음", !(await listIds(L, c60)).includes(p60));
+  check("목록(관리자, with_hidden): 대기 글 보임", (await listIds(LH, c100)).includes(p60));
+  check("목록(관리자, with_hidden 없음): 대기 글 없음", !(await listIds(L, c100)).includes(p60));
+  check("글 보기: 비회원 → 404", (await call(`/api/posts/${p60}`)).status === 404);
+  check("글 보기: 일반(20) → 404", (await call(`/api/posts/${p60}`, { c: c20 })).status === 404);
+  check("글 보기: 글쓴이(60) → 200 + is_pending", (await call(`/api/posts/${p60}`, { c: c60 })).data.post?.is_pending === true);
+  check("글 보기: 관리자 → 200", (await call(`/api/posts/${p60}`, { c: c100 })).status === 200);
+  check("대기 글 댓글 보기: 비회원 → 404", (await call(`/api/comments?target=post:${p60}`)).status === 404);
+  check("대기 글 일정: 비회원 달력에서 빠짐", !(await evTitles(null)).includes(`대기 일정 ${stamp}`));
+  check("대기 글 일정: 편집진 달력(관리)에는 보임", (await evTitles(c60)).includes(`대기 일정 ${stamp}`));
+  check("일반(20) 남의 대기 글 공개 → 403", (await call(`/api/posts/${p60}/status`, { c: c20, method: "POST", json: { status: "published" } })).status === 403);
+  check("상태 값 'pending' 으로 바꾸기 → 400(공개·비공개만)", (await call(`/api/posts/${p60}/status`, { c: c100, method: "POST", json: { status: "pending" } })).status === 400);
+  const pub = await call(`/api/posts/${p60}/status`, { c: c100, method: "POST", json: { status: "published" } });
+  check("관리자 대기 글 공개 → 200", pub.status === 200 && pub.data.status === "published");
+  check("공개 뒤: 비회원 목록·달력에 보임", (await listIds(L, null)).includes(p60) && (await evTitles(null)).includes(`대기 일정 ${stamp}`));
+  check("공개 뒤: 배지 되돌아옴", (await badge(c60)) === b60before && (await badge(c100)) === b100before);
+
+  // 비공개(hidden) — 글쓴이가 스스로 숨김
+  const hide = await call(`/api/posts/${p60}/status`, { c: c60, method: "POST", json: { status: "hidden" } });
+  check("글쓴이(60) 본인 글 비공개(hidden) → 200", hide.status === 200);
+  check("비공개: 목록(비회원·관리자·글쓴이, with_hidden 포함)에 안 나옴", !(await listIds(LH, null)).includes(p60) && !(await listIds(LH, c100)).includes(p60) && !(await listIds(LH, c60)).includes(p60));
+  check("비공개: 주소로 글쓴이 → 200 + is_hidden(is_pending 없음)", await (async () => {
+    const p = (await call(`/api/posts/${p60}`, { c: c60 })).data.post;
+    return p?.is_hidden === true && !p.is_pending;
+  })());
+  check("비공개: 주소로 관리자 → 200", (await call(`/api/posts/${p60}`, { c: c100 })).status === 200);
+  check("비공개: 주소로 비회원·일반(20) → 404", (await call(`/api/posts/${p60}`)).status === 404 && (await call(`/api/posts/${p60}`, { c: c20 })).status === 404);
+  check("비공개: 배지에 안 셈", (await badge(c60)) === b60before);
+  check("비공개 글 일정: 비회원 달력에서 빠짐", !(await evTitles(null)).includes(`대기 일정 ${stamp}`));
+  check("비공개 글: 카드(content/card) → 404", (await call(`/api/content/card?kind=post&id=${p60}`)).status === 404);
+  check("일반(20) 남의 글 비공개 → 403", (await call(`/api/posts/${pAdm}/status`, { c: c20, method: "POST", json: { status: "hidden" } })).status === 403);
+  check("글쓴이(60) 다시 공개 → 200, 목록에 보임", (await call(`/api/posts/${p60}/status`, { c: c60, method: "POST", json: { status: "published" } })).status === 200 && (await listIds(L, null)).includes(p60));
+  check("없는 글 상태 바꾸기 → 404", (await call(`/api/posts/00000000-0000-0000-0000-000000000000/status`, { c: c100, method: "POST", json: { status: "hidden" } })).status === 404);
+
+  // ════════════════════════════════════════════════════════════
+  section("3. 서재(articles) — 도서 순서·공개/비공개·장 본문");
+  const order = (list) =>
+    list
+      .filter((a) => a.kind === "book")
+      .map((a) => ({ bjg: !!a.bjg, pinned: !!a.pinned, order: a.sort_order ?? 0, title: a.title }))
+      .sort(libraryOrder)
+      .map((a) => a.title);
+  const adminLib = (await call("/api/content/articles?section=library", { c: c100 })).data.articles ?? [];
+  const BJG = ["화은당실기", "증산법종교 60년사", "상제님 유서"];
+  const bjgBooks = adminLib.filter((a) => a.kind === "book" && a.bjg).map((a) => a.title);
+  if (BJG.every((t) => bjgBooks.includes(t))) {
+    const o = order(adminLib);
+    check("도서 순서: 법종교 도서 3권이 맨 앞(화은당실기 → 60년사 → 상제님 유서)", JSON.stringify(o.slice(0, 3)) === JSON.stringify(BJG), o.join(", "));
+    const rest = o.slice(bjgBooks.length);
+    const ko = new Intl.Collator("ko");
+    check("도서 순서: 나머지는 가나다순", rest.every((t, i) => i === 0 || ko.compare(rest[i - 1], t) <= 0), rest.join(", "));
+  } else {
+    console.log(`- 로컬 D1 에 법종교 도서 3권(bjg)이 없어 순서 시험 건너뜀 (있는 것: ${bjgBooks.join(", ") || "없음"})`);
+  }
+  check("도서 목록(관리자): 비공개(draft) 책도 실림", adminLib.some((a) => a.status === "draft") || !rows("SELECT 1 FROM articles WHERE section='library' AND parent_id IS NULL AND status='draft' LIMIT 1").length);
+  const pubLib = (await call("/api/content/articles?section=library")).data.articles ?? [];
+  check("도서 목록(비회원): 공개 책만", pubLib.length > 0 && pubLib.every((a) => a.status === "published"));
+  check("도서 목록: 장(parent_id 있음)은 안 나옴", pubLib.every((a) => !a.parent_id) && adminLib.every((a) => !a.parent_id));
+  check("도서 목록: 잘못된 section → 400", (await call("/api/content/articles?section=nope")).status === 400);
+
+  // 시험 책 — 가나다순 맨 앞에 오도록 '가가' 로 시작(법종교 아님)
+  const bookSlug = `시험책-${stamp}`;
+  const mkArt = (c, o) => call("/api/admin/content/articles", { c, method: "POST", json: { section: "library", kind: "book", status: "draft", blocks: [], ...o } });
+  check("편집진(60) 서재 글 만들기 → 401/403", [401, 403].includes((await mkArt(c60, { slug: `x-${stamp}`, title: "x" })).status));
+  const bk = await mkArt(c100, { slug: bookSlug, title: `가가 시험책 ${stamp}`, blocks: [txt("txt_k1", `책 소개 ${stamp}`)] });
+  const bookId = idOf(bk);
+  if (bookId) made.articles.push(bookId);
+  check("관리자 비공개 책 만들기 → 201", bk.status === 201 && !!bookId, JSON.stringify(bk.data));
+  const chIds = [];
+  for (const [i, so] of [[1, 2], [2, 1]]) {
+    const ch = await mkArt(c100, { slug: `${bookSlug}-${i}장`, title: `제${i}장 ${stamp}`, parent_id: bookId, sort_order: so, status: "published", blocks: [txt(`txt_ch${i}`, `장${i} 본문 ${stamp}`)] });
+    if (idOf(ch)) {
+      chIds.push(idOf(ch));
+      made.articles.unshift(idOf(ch));
+    }
+    check(`장 ${i} 만들기 → 201`, ch.status === 201);
+  }
+  check("장을 공개(published)로 보내도 비공개 책을 따라 draft", chIds.length === 2 && rows(`SELECT status FROM articles WHERE parent_id=${q(bookId)}`).every((r) => r.status === "draft"));
+  const art = (slug, c) => call(`/api/content/articles/library/${encodeURIComponent(slug)}`, { c });
+  check("비공개 책: 비회원 목록에 없음", !((await call("/api/content/articles?section=library")).data.articles ?? []).some((a) => a.id === bookId));
+  check("비공개 책: 비회원 보기 → 404", (await art(bookSlug)).status === 404);
+  check("비공개 책의 장: 비회원 보기 → 404", (await art(`${bookSlug}-1장`)).status === 404);
+  check("비공개 책: 일반(20) 보기 → 404", (await art(bookSlug, c20)).status === 404);
+  check("비공개 책: 카드 → 404", (await call(`/api/content/card?kind=article&id=${bookId}`)).status === 404);
+  const admBook = ((await call("/api/content/articles?section=library", { c: c100 })).data.articles ?? []).find((a) => a.id === bookId);
+  check("비공개 책: 관리자 목록에 draft·장 2개", admBook?.status === "draft" && admBook?.chapter_count === 2, JSON.stringify(admBook));
+  check("비공개 책: 관리자 보기 → 200", (await art(bookSlug, c100)).status === 200);
+
+  const toPub = await call(`/api/admin/content/articles/${bookId}/status`, { c: c100, method: "PUT", json: { status: "published" } });
+  check("책 공개하기 → 200", toPub.status === 200, JSON.stringify(toPub.data));
+  check("책을 공개하면 장도 공개", rows(`SELECT status FROM articles WHERE parent_id=${q(bookId)}`).every((r) => r.status === "published"));
+  check("장은 따로 공개 상태를 못 바꿈 → 409", (await call(`/api/admin/content/articles/${chIds[0]}/status`, { c: c100, method: "PUT", json: { status: "draft" } })).status === 409);
+  const pubLib2 = (await call("/api/content/articles?section=library")).data.articles ?? [];
+  const pb = pubLib2.find((a) => a.id === bookId);
+  check("공개 책: 비회원 목록에 장 수 2", pb?.chapter_count === 2 && pb?.bjg === false);
+  const o2 = order(pubLib2);
+  const nb = pubLib2.filter((a) => a.kind === "book" && a.bjg).length;
+  check("공개 책: 법종교 묶음 바로 다음(가나다 맨 앞)에 놓임", o2[nb] === `가가 시험책 ${stamp}`, o2.join(", "));
+  const gb = await art(bookSlug);
+  check(
+    "책 보기: 본문 + 장 목록(sort_order 순: 2장 → 1장)",
+    gb.status === 200 && (gb.data.article?.body_html ?? "").includes(`책 소개 ${stamp}`) && JSON.stringify(gb.data.article?.chapters?.map((c) => c.title)) === JSON.stringify([`제2장 ${stamp}`, `제1장 ${stamp}`]) && gb.data.article?.book === null,
+    JSON.stringify(gb.data).slice(0, 300),
+  );
+  const gc = await art(`${bookSlug}-1장`);
+  check(
+    "장 보기: 장 본문 + 책 정보 + 같은 책 장 목록",
+    gc.status === 200 && (gc.data.article?.body_html ?? "").includes(`장1 본문 ${stamp}`) && gc.data.article?.book?.slug === bookSlug && gc.data.article?.chapters?.length === 2 && gc.data.article?.parent_id === bookId,
+    JSON.stringify(gc.data).slice(0, 300),
+  );
+  const cc = await call(`/api/content/card?kind=article&id=${chIds[0]}`);
+  check("장 카드: 꼬리표 = 책 제목", cc.status === 200 && cc.data.card?.label === `가가 시험책 ${stamp}`, JSON.stringify(cc.data.card ?? cc.data).slice(0, 200));
+  check("없는 장 → 404", (await art(`${bookSlug}-9장`)).status === 404);
+  check("책 비공개로 → 장도 비공개, 비회원 404", (await call(`/api/admin/content/articles/${bookId}/status`, { c: c100, method: "PUT", json: { status: "draft" } })).status === 200 && (await art(`${bookSlug}-2장`)).status === 404 && (await art(bookSlug)).status === 404);
+  check("장이 있는 책 삭제 → 409", (await call(`/api/admin/content/articles/${bookId}`, { c: c100, method: "DELETE" })).status === 409);
+
+  // ════════════════════════════════════════════════════════════
+  section("4. 지도 — map-points·태그(테마)·카드");
+  const pt = async (o) => {
+    const r = await call("/api/admin/points", { c: c100, method: "POST", json: { kind: "sacred", lat: 35.7, lng: 127.0, status: "published", ...o } });
+    if (idOf(r)) made.points.push(idOf(r));
+    return r;
+  };
+  check("편집진(60) 지도 장소 만들기 → 401/403", [401, 403].includes((await call("/api/admin/points", { c: c60, method: "POST", json: { kind: "sacred", name: "x", lat: 35, lng: 127 } })).status));
+  const pA = idOf(await pt({ name: `시험장소A ${stamp}` }));
+  const pB = idOf(await pt({ name: `시험장소B ${stamp}` }));
+  const pC = idOf(await pt({ name: `시험장소C ${stamp}`, status: "draft" }));
+  const pD = idOf(await pt({ name: `시험장소D ${stamp}` }));
+  check("관리자 지도 장소 4개 만들기", !!(pA && pB && pC && pD));
+  // 테마 글 — 관리자 소식 글(pAdm)을 테마 자료 글로
+  const tagBody = (o) => ({ name: `시험테마 ${stamp}`, slug: `시험테마-${stamp}`, color: "#AA3344", icon: "star", on_map: true, sep_before: true, theme_post_id: pAdm, points: [pB, pA, pC], description: `설명 ${stamp}`, ...o });
+  check("편집진(60) 태그 만들기 → 401/403", [401, 403].includes((await call("/api/admin/tags", { c: c60, method: "POST", json: tagBody({}) })).status));
+  check("없는 테마 글로 태그 → 400", (await call("/api/admin/tags", { c: c100, method: "POST", json: tagBody({ name: `x${stamp}`, slug: `x${stamp}`, theme_post_id: "no-such-post" }) })).status === 400);
+  const tg = await call("/api/admin/tags", { c: c100, method: "POST", json: tagBody({}) });
+  const tagId = idOf(tg);
+  if (tagId) made.tags.push(tagId);
+  check("관리자 테마 태그(구분선·테마 글·장소 B,A,C) → 201", tg.status === 201 && !!tagId, JSON.stringify(tg.data).slice(0, 200));
+  const tg2 = await call("/api/admin/tags", { c: c100, method: "POST", json: { name: `지도밖태그 ${stamp}`, slug: `지도밖-${stamp}`, on_map: false, points: [pD] } });
+  if (idOf(tg2)) made.tags.push(idOf(tg2));
+  check("지도 표시 안 하는 태그(장소 D) → 201", tg2.status === 201);
+
+  const mp = async () => (await call("/api/content/map-points")).data;
+  let m = await mp();
+  const ids = (m.points ?? []).map((p) => p.id);
+  check("map-points: 공개 + 지도 태그 붙은 장소 A·B 보임", ids.includes(pA) && ids.includes(pB));
+  check("map-points: 비공개(draft) 장소 C 안 보임", !ids.includes(pC));
+  check("map-points: 지도 밖 태그만 붙은 장소 D 안 보임", !ids.includes(pD));
+  const A = m.points.find((p) => p.id === pA);
+  check("map-points 장소 모양: 이름·좌표·tags·색·아이콘(태그 색)", A?.name === `시험장소A ${stamp}` && A.lat === 35.7 && A.lng === 127 && A.tags?.includes(tagId) && A.color === "#AA3344" && A.icon === "star", JSON.stringify(A));
+  let T = (m.tags ?? []).find((t) => t.id === tagId);
+  check("태그: sep_before=true, theme_post=테마 글 id", T?.sep_before === true && T?.theme_post === pAdm, JSON.stringify(T));
+  check("태그: members 는 태그에 넣은 순서(B → A), 비공개 C 빠짐", JSON.stringify(T?.members) === JSON.stringify([pB, pA]), JSON.stringify(T?.members));
+  check("태그: 이름·slug·색·아이콘·설명", T?.name === `시험테마 ${stamp}` && T?.slug === `시험테마-${stamp}` && T?.color === "#AA3344" && T?.icon === "star" && T?.description === `설명 ${stamp}`);
+  check("지도 밖 태그는 tags 에 없음", !(m.tags ?? []).some((t) => t.id === idOf(tg2)));
+  // 모든 태그 응답 모양(4대성지 등 기존 태그 포함)
+  check(
+    "모든 지도 태그 모양: sep_before 참거짓, theme_post 문자열|null, members 는 보이는 장소 id",
+    (m.tags ?? []).every((t) => typeof t.sep_before === "boolean" && (t.theme_post === null || typeof t.theme_post === "string") && Array.isArray(t.members) && t.members.length > 0 && t.members.every((x) => ids.includes(x))),
+  );
+  const four = (m.tags ?? []).find((t) => t.name === "4대성지");
+  if (four) check(`기존 4대성지 태그: 장소 ${four.members.length}곳, 구분선 ${four.sep_before}, 테마 글 ${four.theme_post ?? "없음"}`, four.members.length > 0);
+  else {
+    // 태그는 있어도 붙은 공개 장소가 없으면 지도 칩에서 빠지는 것이 맞다
+    const n = rows("SELECT COUNT(*) AS n FROM tags t JOIN tag_links tl ON tl.tag_id=t.id AND tl.owner_type='point' JOIN map_points mp ON mp.id=tl.owner_id AND mp.status='published' WHERE t.name='4대성지' AND t.on_map=1 AND t.status='active'")[0].n;
+    if (n) check("기존 4대성지 태그: 공개 장소가 있는데 tags 에 없음", false, `공개 장소 ${n}곳`);
+    else console.log("- 로컬 D1 의 4대성지 태그에 공개 장소가 없어(또는 태그 없음) 지도 칩에서 빠짐 — 모양 시험 건너뜀");
+  }
+
+  // 테마 글 숨기면 theme_post 가 빠짐
+  await call(`/api/posts/${pAdm}/status`, { c: c100, method: "POST", json: { status: "hidden" } });
+  T = ((await mp()).tags ?? []).find((t) => t.id === tagId);
+  check("테마 글을 비공개로 → theme_post=null(태그는 그대로)", !!T && T.theme_post === null, JSON.stringify(T));
+  await call(`/api/posts/${pAdm}/status`, { c: c100, method: "POST", json: { status: "published" } });
+  check("테마 글 다시 공개 → theme_post 돌아옴", ((await mp()).tags ?? []).find((t) => t.id === tagId)?.theme_post === pAdm);
+  const tu = await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ sep_before: false, theme_post_id: null, points: [pA, pB] }) });
+  T = ((await mp()).tags ?? []).find((t) => t.id === tagId);
+  check("태그 수정: 구분선 끔·테마 글 뺌·순서 A → B", tu.status === 200 && T?.sep_before === false && T?.theme_post === null && JSON.stringify(T?.members) === JSON.stringify([pA, pB]), JSON.stringify(T));
+  // 카드
+  const cA = await call(`/api/content/card?kind=point&id=${pA}`);
+  check("카드(point): 공개 장소 → 200 + 이름", cA.status === 200 && cA.data.card?.title === `시험장소A ${stamp}` && cA.data.card?.kind === "point");
+  check("카드(point): 비공개 장소 → 404", (await call(`/api/content/card?kind=point&id=${pC}`)).status === 404);
+  const cP = await call(`/api/content/card?kind=post&id=${pAdm}`);
+  check("카드(post): 공개 소식 글 → 200", cP.status === 200 && (cP.data.card?.body_html ?? "").includes(`공지 본문 ${stamp}`), JSON.stringify(cP.data).slice(0, 200));
+  check("카드: 잘못된 id → 400", (await call(`/api/content/card?kind=point&id=`)).status === 400);
+  // 태그 숨기면 그 태그만으로 보이던 장소도 빠짐
+  await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ status: "hidden", points: [pA, pB] }) });
+  m = await mp();
+  check("태그 숨김 → tags 에서 빠지고 A·B 도 안 보임", !(m.tags ?? []).some((t) => t.id === tagId) && !(m.points ?? []).some((p) => p.id === pA || p.id === pB));
+
+  // ════════════════════════════════════════════════════════════
+  section("5. 비회원 페이지 캐시 — 쓰기 뒤 콘텐츠 버전 올림 규칙");
+  const R = (method, p, status = 200) => [new Request(SITE + p, { method }), new Response(null, { status })];
+  const bump = (method, p, status) => changesContent(...R(method, p, status));
+  check("소식 글쓰기(POST /api/posts 200) → 버전 올림", bump("POST", "/api/posts", 200));
+  check("글 수정(PATCH) → 버전 올림", bump("PATCH", `/api/posts/${p60}`, 200));
+  check("글 삭제(DELETE) → 버전 올림", bump("DELETE", `/api/posts/${p60}`, 200));
+  check("공개·비공개 전환(/status) → 버전 올림", bump("POST", `/api/posts/${p60}/status`, 200));
+  check("달력 일정 추가·수정 → 버전 올림", bump("POST", "/api/events", 201) && bump("PUT", "/api/events/x", 200));
+  check("서재 공개하기(/api/admin/content/.../status) → 버전 올림", bump("PUT", `/api/admin/content/articles/${bookId}/status`, 200));
+  check("지도 장소·태그 저장 → 버전 올림", bump("POST", "/api/admin/points", 201) && bump("PUT", "/api/admin/tags/x", 200));
+  check("실패한 쓰기(403) → 안 올림", !bump("POST", "/api/posts", 403));
+  check("읽기(GET) → 안 올림", !bump("GET", "/api/posts", 200));
+  check("댓글·방문·로그인·비회원 비밀번호 확인 → 안 올림", !bump("POST", "/api/comments", 200) && !bump("POST", "/api/visits/touch", 200) && !bump("POST", "/api/auth/logout", 200) && !bump("POST", `/api/posts/${p60}/guest`, 200));
+  const gq = (p, h = {}) => isCacheable(new Request(SITE + p, { headers: h }), new URL(SITE + p));
+  check("캐시 대상: 비회원 소식 목록·글·서재·지도 페이지", gq("/news/") && gq(`/news/${p60}/`) && gq(`/library/book/${bookSlug}/`) && gq("/map/"));
+  check("캐시 제외: 로그인(jb_session)·API·글쓰기/수정·미리보기·관리", !gq("/news/", { cookie: "jb_session=x" }) && !gq("/api/posts") && !gq("/news/write/") && !gq(`/news/${p60}/edit/`) && !gq("/news/?preview=1") && !gq("/admin/"));
+  console.log("- 실제 HIT/MISS·버전 값 변화는 astro dev 에서 캐시가 꺼져 있어 여기서 보지 않음(빌드 + wrangler dev: jsbeob-local-prod-verify)");
+} finally {
+  // ── 정리 — 지도 태그·장소(관리 API, 안 되면 DB), 책·장, 글·일정·조회 기록
+  for (const id of made.tags) await call(`/api/admin/tags/${id}`, { c: c100, method: "DELETE" }).catch(() => {});
+  for (const id of made.points) await call(`/api/admin/points/${id}`, { c: c100, method: "DELETE" }).catch(() => {});
+  for (const id of made.articles) await call(`/api/admin/content/articles/${id}`, { c: c100, method: "DELETE" }).catch(() => {});
+  const list = (a) => a.filter(Boolean).map(q).join(",") || "''";
+  const P = list(made.posts);
+  const A = list(made.articles);
+  const M = list(made.points);
+  const T = list(made.tags);
+  d1(
+    `DELETE FROM tag_links WHERE tag_id IN (${T}) OR (owner_type='point' AND owner_id IN (${M})) OR (owner_type='article' AND owner_id IN (${A})); DELETE FROM tags WHERE id IN (${T}); DELETE FROM map_points WHERE id IN (${M}); ` +
+      `DELETE FROM articles WHERE parent_id IN (${A}); DELETE FROM articles WHERE id IN (${A}); DELETE FROM content_revisions WHERE owner_id IN (${A},${M},${T}); ` +
+      `DELETE FROM comments WHERE target_type='post' AND target_id IN (${P}); DELETE FROM content_refs WHERE (from_type='post' AND from_id IN (${P})) OR (from_type='article' AND from_id IN (${A})); ` +
+      `DELETE FROM post_views WHERE post_id IN (${P}); DELETE FROM events WHERE source_post_id IN (${P}) OR id IN (${list(made.events)}) OR title LIKE ${q(`%${stamp}%`)}; DELETE FROM posts WHERE id IN (${P})`,
+  );
+  const left = rows(
+    `SELECT (SELECT COUNT(*) FROM posts WHERE id IN (${P})) + (SELECT COUNT(*) FROM events WHERE title LIKE ${q(`%${stamp}%`)}) + (SELECT COUNT(*) FROM articles WHERE id IN (${A})) + (SELECT COUNT(*) FROM map_points WHERE id IN (${M})) + (SELECT COUNT(*) FROM tags WHERE id IN (${T})) AS n`,
+  )[0].n;
+  console.log(left === 0 ? "\n정리: 시험 데이터 모두 지움" : `\n정리: 남은 시험 데이터 ${left}건 — 확인 필요`);
+}
+
+console.log(`\n${pass} 통과, ${fail} 실패`);
+process.exit(fail ? 1 : 0);
