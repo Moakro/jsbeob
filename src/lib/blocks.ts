@@ -102,16 +102,100 @@ export class ImageDecodeError extends Error {}
  * 고른 사진을 바로 메모리로 복사한다 (2026-12-01).
  * 안드로이드에서는 고른 뒤 원본 파일이 바뀌면(삼성 카메라가 찍은 직후 모션 포토·고화소 처리를 뒤에서 마치며
  * 파일을 다시 쓰는 경우 등) 브라우저가 그 File 을 더는 읽지 못해(NotReadableError) 올릴 때 '사진을 열 수 없습니다'가 난다.
- * 고르는 순간 내용을 떠 두면 글을 쓰는 동안 원본이 바뀌어도 그대로 올라간다. 읽기에 실패하면 원본을 그대로 돌려준다.
+ * 고르는 순간 내용을 떠 두면 글을 쓰는 동안 원본이 바뀌어도 그대로 올라간다.
+ * 카메라 버튼으로 찍은 직후에는 파일이 아직 다 써지지 않았을 수 있어(0바이트·끝이 잘린 JPEG·읽기 실패)
+ * 다 써질 때까지 잠깐씩 기다렸다 다시 읽는다(readImageBytes). 끝내 온전히 못 읽으면 원본을 그대로 돌려준다.
  */
 export async function snapshotFile(file: File): Promise<File> {
-  try {
-    return new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified });
-  } catch {
+  const r = await readImageBytes(file);
+  if (!r.complete) {
+    console.warn(`[사진] 고를 때 온전히 읽지 못해 원본을 그대로 둠 (${file.name}): ${r.reason}`);
     return file;
   }
+  return new File([r.bytes as BlobPart], file.name, { type: file.type, lastModified: file.lastModified });
 }
 export const snapshotFiles = (files: File[]) => Promise.all(files.map(snapshotFile));
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 다시 읽기 전 기다리는 시간(ms) — 첫 읽기는 바로, 그 뒤 합쳐 약 4초 */
+export const READ_RETRY_DELAYS = [0, 300, 500, 700, 1000, 1500];
+
+/**
+ * 사진 파일 내용을 읽는다. 0바이트·끝이 잘림·읽기 실패면 READ_RETRY_DELAYS 만큼 기다렸다 다시 읽는다 (2026-12-01).
+ * 끝내 온전하지 않으면 마지막으로 읽은 내용(없으면 null)과 이유를 돌려준다.
+ */
+export async function readImageBytes(
+  file: Blob,
+  delays: number[] = READ_RETRY_DELAYS,
+): Promise<{ bytes: Uint8Array | null; complete: boolean; reason: string }> {
+  const name = (file as File).name ?? "";
+  let bytes: Uint8Array | null = null;
+  let reason = "";
+  for (let i = 0; i < delays.length; i++) {
+    if (delays[i]) await sleep(delays[i]);
+    try {
+      const b = new Uint8Array(await file.arrayBuffer());
+      reason = imageIncomplete(b);
+      if (b.length || !bytes) bytes = b;
+      if (!reason) {
+        if (i) console.warn(`[사진] ${i + 1}번째 읽기에서 온전히 읽음 (${name}, ${b.length}B)`);
+        return { bytes: b, complete: true, reason: "" };
+      }
+    } catch (e) {
+      reason = `읽기 실패 ${(e as Error)?.name || e}`;
+    }
+    console.warn(`[사진] 읽기 ${i + 1}/${delays.length} (${name}, size=${file.size}): ${reason}`);
+  }
+  return { bytes, complete: false, reason };
+}
+
+/** 사진 내용이 끝까지 다 써지지 않았으면 이유, 온전하면 "" — 형식을 모르면 판단하지 않는다("") */
+export function imageIncomplete(b: Uint8Array): string {
+  if (!b.length) return "0바이트";
+  const type = sniffImageType(b);
+  if (type === "image/jpeg") return jpegHasEoi(b) ? "" : `JPEG 끝(EOI) 없음 ${b.length}B`;
+  if (type === "image/png") {
+    // IEND 청크 — 뒤에 덧붙은 자료가 있을 수 있어 끝에서부터 찾는다
+    for (let i = b.length - 8; i >= 8; i--)
+      if (b[i] === 0x49 && b[i + 1] === 0x45 && b[i + 2] === 0x4e && b[i + 3] === 0x44) return "";
+    return `PNG 끝(IEND) 없음 ${b.length}B`;
+  }
+  if (type === "image/webp") {
+    const need = 8 + (b[4] | (b[5] << 8) | (b[6] << 16) | (b[7] << 24)) >>> 0;
+    return b.length >= need ? "" : `WebP 잘림 ${b.length}/${need}B`;
+  }
+  return "";
+}
+
+/**
+ * 본 그림의 끝 표시(EOI, FF D9)가 있는지. 머리 조각(EXIF 썸네일 안의 FF D9 포함)은 길이로 건너뛰고
+ * 첫 SOS 뒤 압축 자료에서 찾는다(압축 자료 안의 FF 는 FF 00 으로 쓰이므로 FF D9 는 끝 표시뿐).
+ * 삼성 모션 포토처럼 EOI 뒤에 영상이 붙은 파일도 온전한 것으로 본다.
+ */
+function jpegHasEoi(b: Uint8Array): boolean {
+  let i = 2;
+  while (i + 4 <= b.length) {
+    if (b[i] !== 0xff) return false;
+    const m = b[i + 1];
+    if (m === 0xff) {
+      i++;
+      continue;
+    }
+    if (m === 0xd9) return true;
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) {
+      i += 2;
+      continue;
+    }
+    const len = (b[i + 2] << 8) | b[i + 3];
+    if (m === 0xda) {
+      for (let j = b.indexOf(0xd9, i + 2 + len); j > 0; j = b.indexOf(0xd9, j + 1)) if (b[j - 1] === 0xff) return true;
+      return false;
+    }
+    i += 2 + len;
+  }
+  return false;
+}
 
 /** 실제 내용(매직 바이트)으로 본 사진 형식 — 확장자·MIME 은 믿지 않는다 */
 export function sniffImageType(b: Uint8Array): string | null {
@@ -173,14 +257,25 @@ export async function decodeImage(file: Blob, max = 2400): Promise<ImageBitmap |
         : `사진을 열 수 없습니다${name ? ` (${name})` : ""}. JPG·PNG·WebP 사진인지, 파일이 손상되지 않았는지 확인해 주세요.`,
     );
   };
-  let bytes: Uint8Array;
-  try {
-    bytes = new Uint8Array(await file.arrayBuffer());
-  } catch {
-    throw fail(); // 파일을 읽지 못함(고른 뒤 원본이 바뀌었거나 지워짐)
+  // 두 번 해 본다 — 카메라가 아직 쓰는 중이던 파일이면 잠깐 뒤에 열릴 수 있다 (2026-12-01).
+  // 고를 때(snapshotFile) 이미 몇 초 기다렸으므로 여기서는 짧게: 첫 번은 1.5초 안에서 다시 읽기, 두 번째는 0.5초 뒤 한 번
+  for (let round = 1; ; round++) {
+    const r = await readImageBytes(file, round === 1 ? [0, 500, 1000] : [0]);
+    // 끝내 다 읽지 못했어도 읽힌 만큼은 열어 본다. 아예 못 읽으면(고른 뒤 원본이 바뀌었거나 지워짐) 실패
+    if (r.bytes?.length) {
+      const img = await decodeBytes(r.bytes, file.type, max);
+      if (img) return img;
+      console.warn(`[사진] 디코드 실패 ${round}회 (${name}, ${r.bytes.length}B${r.complete ? "" : ", " + r.reason})`);
+    }
+    if (round >= 2) throw fail();
+    await sleep(500);
   }
+}
+
+/** 읽은 내용으로 사진 열기 — 모든 방법이 안 되면 null */
+async function decodeBytes(bytes: Uint8Array, fallbackType: string, max: number) {
   const type = sniffImageType(bytes);
-  const blob = new Blob([bytes], { type: type ?? file.type });
+  const blob = new Blob([bytes as BlobPart], { type: type ?? fallbackType });
   const size = headerSize(bytes, type);
   const big = !!size && size.w * size.h > BIG_PIXELS;
 
@@ -191,11 +286,12 @@ export async function decodeImage(file: Blob, max = 2400): Promise<ImageBitmap |
   const tries = big
     ? [scaled("resizeWidth"), scaled("resizeHeight"), full]
     : [full, scaled("resizeWidth"), scaled("resizeHeight")];
-  for (const t of tries) {
+  const labels = big ? ["줄인 폭", "줄인 높이", "원본"] : ["원본", "줄인 폭", "줄인 높이"];
+  for (const [i, t] of tries.entries()) {
     try {
       return await t();
-    } catch {
-      /* 다음 방법 */
+    } catch (e) {
+      console.warn(`[사진] createImageBitmap(${labels[i]}) 실패: ${(e as Error)?.name || e}`); // 다음 방법
     }
   }
   const url = URL.createObjectURL(blob);
@@ -205,8 +301,9 @@ export async function decodeImage(file: Blob, max = 2400): Promise<ImageBitmap |
     await img.decode();
     if (!img.naturalWidth) throw new Error("empty");
     return img;
-  } catch {
-    throw fail();
+  } catch (e) {
+    console.warn(`[사진] <img> decode 실패: ${(e as Error)?.name || e}`);
+    return null;
   } finally {
     URL.revokeObjectURL(url);
   }
