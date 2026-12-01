@@ -578,7 +578,7 @@
   {/if}
 
   {#if loading && !posts.length}
-    <p class="state">불러오는 중…</p>
+    <p class="state loading-first">불러오는 중…</p>
   {:else if error}
     <p class="state err">{error}</p>
   {:else if !posts.length}
@@ -594,7 +594,7 @@
     </button>
   {/if}
 
-  {#each posts as p (p.id)}
+  {#each posts as p, pi (p.id)}
     {@const photos = mediaOf(p)}
     {@const th = threads[p.id]}
     {@const long =
@@ -677,7 +677,13 @@
         >
           {#each photos.slice(0, 4) as a, i}
             <span class="ph" class:video={a.video}>
-              <img src={a.url} alt="" loading="lazy" />
+              <!-- 첫 화면에 보이는 앞쪽 두 글의 사진은 바로 받는다(LCP) — 나머지는 내려갈 때 (2026-12-01 속도 개선) -->
+              <img
+                src={a.url}
+                alt=""
+                loading={pi < 2 ? "eager" : "lazy"}
+                fetchpriority={pi < 2 && i === 0 ? "high" : undefined}
+              />
               {#if a.video}
                 <span class="play" aria-hidden="true"
                   ><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"></path></svg></span
@@ -1026,6 +1032,11 @@
   }
   .state.err {
     color: var(--color-primary);
+  }
+  /* 첫 글 목록을 기다리는 동안 화면 높이만큼 자리를 잡아 둔다 — 글이 들어올 때 아래 바닥글이
+     화면 안에서 밀려 내려가지 않게(CLS). 글이 그려지면 이 자리는 없어진다 (2026-12-01 속도 개선) */
+  .state.loading-first {
+    min-height: 100vh;
   }
   .composer {
     padding: 12px 14px;
