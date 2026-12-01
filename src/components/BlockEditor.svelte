@@ -12,6 +12,7 @@
     newImage,
     parseYouTube,
     uploadImage,
+    snapshotFiles,
     type EditBlock,
   } from "../lib/blocks";
   import { iconPath } from "../lib/map-categories";
@@ -214,7 +215,7 @@
   /** 회원 사진 올리기 */
   async function uploadFiles(e: Event, b: EditBlock) {
     const input = e.currentTarget as HTMLInputElement;
-    const files = [...(input.files ?? [])];
+    const files = await snapshotFiles([...(input.files ?? [])]); // 여러 장을 차례로 올리는 동안 원본이 바뀌어도 읽히게
     input.value = "";
     if (!files.length) return;
     let err = "";

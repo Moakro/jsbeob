@@ -99,25 +99,106 @@ export const adminApi = {
 export class ImageDecodeError extends Error {}
 
 /**
- * 사진 열기 — createImageBitmap 이 못 읽으면 <img> 로 한 번 더 시도한다
- * (Safari 의 HEIC 처럼 <img> 로만 열리는 경우가 있다). 둘 다 안 되면 ImageDecodeError.
+ * 고른 사진을 바로 메모리로 복사한다 (2026-12-01).
+ * 안드로이드에서는 고른 뒤 원본 파일이 바뀌면(삼성 카메라가 찍은 직후 모션 포토·고화소 처리를 뒤에서 마치며
+ * 파일을 다시 쓰는 경우 등) 브라우저가 그 File 을 더는 읽지 못해(NotReadableError) 올릴 때 '사진을 열 수 없습니다'가 난다.
+ * 고르는 순간 내용을 떠 두면 글을 쓰는 동안 원본이 바뀌어도 그대로 올라간다. 읽기에 실패하면 원본을 그대로 돌려준다.
+ */
+export async function snapshotFile(file: File): Promise<File> {
+  try {
+    return new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified });
+  } catch {
+    return file;
+  }
+}
+export const snapshotFiles = (files: File[]) => Promise.all(files.map(snapshotFile));
+
+/** 실제 내용(매직 바이트)으로 본 사진 형식 — 확장자·MIME 은 믿지 않는다 */
+export function sniffImageType(b: Uint8Array): string | null {
+  const at = (i: number, ...v: number[]) => v.every((x, j) => b[i + j] === x);
+  const str = (i: number, n: number) => String.fromCharCode(...b.subarray(i, i + n));
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return "image/png";
+  if (str(0, 4) === "RIFF" && str(8, 4) === "WEBP") return "image/webp";
+  if (str(0, 4) === "GIF8") return "image/gif";
+  if (at(0, 0x42, 0x4d)) return "image/bmp";
+  if (str(4, 4) === "ftyp") {
+    const brands = str(8, Math.min(b.length, 64) - 8);
+    if (/avi[fs]/.test(brands)) return "image/avif";
+    if (/hei[cmsx]|hev[cmsx]|mif1|msf1/.test(brands)) return "image/heic";
+  }
+  return null;
+}
+
+/** 머리에 적힌 그림 크기(JPEG SOF·PNG IHDR) — 디코드 전에 아주 큰 사진을 가려 바로 줄여 열려고 쓴다 */
+function headerSize(b: Uint8Array, type: string | null): { w: number; h: number } | null {
+  if (type === "image/png" && b.length >= 24) {
+    const v = new DataView(b.buffer, b.byteOffset);
+    return { w: v.getUint32(16), h: v.getUint32(20) };
+  }
+  if (type !== "image/jpeg") return null;
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    if (m === 0xff) {
+      i++;
+      continue;
+    }
+    const len = (b[i + 2] << 8) | b[i + 3];
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc)
+      return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] };
+    i += 2 + len;
+  }
+  return null;
+}
+
+/** 이보다 화소가 많으면 원본 크기 디코드를 건너뛰고 줄여서 연다(휴대폰 메모리 한도) */
+const BIG_PIXELS = 48e6;
+
+/**
+ * 사진 열기 (2026-12-01 보강)
+ * 1) 내용을 한 번 읽어 매직 바이트로 형식을 정하고 그 형식의 Blob 으로 연다
+ * 2) createImageBitmap 원본 크기 → 줄인 크기(resizeWidth/resizeHeight) — 아주 큰 사진은 줄인 크기부터
+ * 3) <img> decode (Safari 의 HEIC 처럼 <img> 로만 열리는 경우가 있다)
+ * 모두 안 되면 ImageDecodeError.
  */
 export async function decodeImage(file: Blob, max = 2400): Promise<ImageBitmap | HTMLImageElement> {
+  const name = (file as File).name ?? "";
+  const fail = () => {
+    const heic = /\.(heic|heif)$/i.test(name) || /hei[cf]/i.test(file.type);
+    return new ImageDecodeError(
+      heic
+        ? "아이폰 HEIC 사진은 이 브라우저에서 열 수 없습니다. JPG로 바꿔 올리거나, 아이폰 설정 > 카메라 > 포맷에서 '높은 호환성'을 골라 주세요."
+        : `사진을 열 수 없습니다${name ? ` (${name})` : ""}. JPG·PNG·WebP 사진인지, 파일이 손상되지 않았는지 확인해 주세요.`,
+    );
+  };
+  let bytes: Uint8Array;
   try {
-    return await createImageBitmap(file, { imageOrientation: "from-image" });
+    bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
-    /* 아래에서 다시 */
+    throw fail(); // 파일을 읽지 못함(고른 뒤 원본이 바뀌었거나 지워짐)
   }
-  // 고화소 사진(갤럭시 2억 화소 등)은 원본 크기로 열면 메모리 한도에 걸린다 — 줄인 크기로 바로 연다.
+  const type = sniffImageType(bytes);
+  const blob = new Blob([bytes], { type: type ?? file.type });
+  const size = headerSize(bytes, type);
+  const big = !!size && size.w * size.h > BIG_PIXELS;
+
+  const full = () => createImageBitmap(blob, { imageOrientation: "from-image" });
   // 한 변만 주면 비율은 유지된다. 세로 사진이 길어도 이어지는 resizeImage 가 다시 맞춘다.
-  for (const side of ["resizeWidth", "resizeHeight"] as const) {
+  const scaled = (side: "resizeWidth" | "resizeHeight") => () =>
+    createImageBitmap(blob, { imageOrientation: "from-image", [side]: max, resizeQuality: "high" });
+  const tries = big
+    ? [scaled("resizeWidth"), scaled("resizeHeight"), full]
+    : [full, scaled("resizeWidth"), scaled("resizeHeight")];
+  for (const t of tries) {
     try {
-      return await createImageBitmap(file, { imageOrientation: "from-image", [side]: max, resizeQuality: "high" });
+      return await t();
     } catch {
       /* 다음 방법 */
     }
   }
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(blob);
   try {
     const img = new Image();
     img.src = url;
@@ -125,13 +206,7 @@ export async function decodeImage(file: Blob, max = 2400): Promise<ImageBitmap |
     if (!img.naturalWidth) throw new Error("empty");
     return img;
   } catch {
-    const name = (file as File).name ?? "";
-    const heic = /\.(heic|heif)$/i.test(name) || /hei[cf]/i.test(file.type);
-    throw new ImageDecodeError(
-      heic
-        ? "아이폰 HEIC 사진은 이 브라우저에서 열 수 없습니다. JPG로 바꿔 올리거나, 아이폰 설정 > 카메라 > 포맷에서 '높은 호환성'을 골라 주세요."
-        : `사진을 열 수 없습니다${name ? ` (${name})` : ""}. JPG·PNG·WebP 사진인지, 파일이 손상되지 않았는지 확인해 주세요.`,
-    );
+    throw fail();
   } finally {
     URL.revokeObjectURL(url);
   }
