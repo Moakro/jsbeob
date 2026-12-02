@@ -457,15 +457,25 @@ try {
   check("태그 저장(B 다시 넣음): 덮어쓰기 없이 새로", ovRow() && ovRow().label === null && ovRow().ref_id === null);
   const cPA = await call(`/api/content/card?kind=point&id=${pA}`);
   check("카드(point): 장소 자료가 연결된 장소는 그 장소 페이지 본문", (cPA.data.card?.body_html ?? "").includes(`장소본문 ${stamp}`) && cPA.data.card?.href === `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/`, JSON.stringify(cPA.data.card ?? cPA.data).slice(0, 200));
-  // 자료실 '장소' 탭(place-index, 2026-12-02) — 지도 테마 순서 묶음, 마커 색·아이콘(장소별 덮어쓰기 포함), 비공개는 관리자만
+  // 자료실 '장소' 탭(place-index, 2026-12-02) — 법종교 밖 장소만(연결된 지도 장소 kind sacred·general), 지도 테마 순서 묶음, 마커 색·아이콘(장소별 덮어쓰기 포함), 비공개는 관리자만
   const plDraftR = await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "landmark", slug: `시험장소비공개-${stamp}`, name: `장소자료비공개 ${stamp}`, status: "draft", blocks: [] } });
   const plD = idOf(plDraftR);
   if (plD) made.places.push(plD);
+  await pt({ name: `시험장소비공개점 ${stamp}`, kind: "general", place_id: plD });
+  const plJ = idOf(await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "jeongak", slug: `시험전각-${stamp}`, name: `시험전각 ${stamp}`, status: "published", blocks: [] } }));
+  if (plJ) made.places.push(plJ);
+  const pJ = idOf(await pt({ name: `시험전각점 ${stamp}`, kind: "jeongak", place_id: plJ, tags: [tagId] }));
+  const plN = idOf(await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "landmark", slug: `시험장소미연결-${stamp}`, name: `시험장소미연결 ${stamp}`, status: "published", blocks: [] } }));
+  if (plN) made.places.push(plN);
+  check("장소 탭 시험 준비: 법종교(전각) 장소·미연결 장소 만들기", !!(plJ && pJ && plN) && rows(`SELECT place_id FROM map_points WHERE id=${q(pJ)}`)[0]?.place_id === plJ);
   const pidx = async (c) => (await call("/api/content/place-index", { c })).data.items ?? [];
   let ix = await pidx(null);
   const ixA = ix.find((x) => x.id === plA);
   check("장소 탭: 공개 장소 자료 A — 주소·태그 색·아이콘·묶음(태그)", ixA?.href === `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/` && ixA.color === "#AA3344" && ixA.icon === "star" && ixA.group === tagId, JSON.stringify(ixA));
   check("장소 탭: 비회원에게 비공개 장소 안 보임", !ix.some((x) => x.id === plD));
+  check("장소 탭: 법종교 장소(전각 kind 지도 장소에 연결)는 빠짐(관리자도)", !ix.some((x) => x.id === plJ) && !(await pidx(c100)).some((x) => x.id === plJ));
+  check("장소 탭: 지도 장소가 연결되지 않은 장소 페이지는 빠짐", !ix.some((x) => x.id === plN));
+  check("장소 탭: 외부 장소만(연결된 지도 장소 kind = sacred·general)", ix.every((x) => rows(`SELECT 1 FROM map_points WHERE place_id=${q(x.id)} AND kind IN ('sacred','general')`).length > 0), JSON.stringify(ix.map((x) => x.name)));
   const ixAdm = (await pidx(c100)).find((x) => x.id === plD);
   check("장소 탭: 관리자에게 비공개 장소 보임(status=draft, 묶음 없음 = 끝)", ixAdm?.status === "draft" && ixAdm.group === null, JSON.stringify(ixAdm));
   const runs = ix.map((x) => x.group ?? "").filter((g, i, a) => i === 0 || g !== a[i - 1]);

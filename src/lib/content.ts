@@ -65,7 +65,7 @@ export const getBoardConfig = async (request: Request, key: string) =>
 export const listPlaces = async (request: Request, kind?: string, opts: { anon?: boolean } = {}) =>
   (await contentGet(`/api/content/places${kind ? `?kind=${kind}` : ""}`, request, { viewer: !opts.anon }))?.places ?? [];
 
-/** 자료실 '장소' 탭 — 장소 페이지 전부(지도 테마 순서, 마커 색·아이콘, 묶음 group) (2026-12-02) */
+/** 자료실 '장소' 탭 — 법종교 밖 장소 페이지(연결된 지도 장소 kind sacred·general, 지도 테마 순서, 마커 색·아이콘, 묶음 group) (2026-12-02) */
 export const listPlaceIndex = async (request: Request) =>
   (await contentGet("/api/content/place-index", request, { viewer: true }))?.items ?? [];
 

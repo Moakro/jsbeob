@@ -385,17 +385,21 @@ async function publicListPlaces(req, env, ctx) {
   const media = await loadMediaMap(env, rows.flatMap(imgIds), true);
   return json({ places: rows.map((r) => shapePlace(r, media)) });
 }
-/** 자료실 '장소' 탭 (2026-12-02) — 장소 페이지 전부를 지도 테마(태그) 순서로.
+/** 자료실 '장소' 탭 (2026-12-02) — 법종교 밖 장소 페이지만(연결된 지도 장소 kind 가 sacred·general), 지도 테마(태그) 순서로.
+ *  법종교 장소(jeongak·branch·affiliated)는 상단 '전각' 메뉴에 있어 뺀다(2026-12-02 오너 정정). 지도 장소가 연결되지 않은 장소 페이지도 뺀다.
  *  묶음 = 지도 칩 순서(t.sort_order, t.name), 묶음 안 = 칩 안 순서(tl.sort_order, mp.name). 여러 태그면 처음 묶음에만.
  *  태그 없는 장소는 끝(sort_order, name). 아이콘·색은 지도 마커와 같은 pointStyles(map_points.icon 덮어쓰기 포함) */
+const OUTSIDE_POINT_KINDS = ["sacred", "general"];
 async function publicPlaceIndex(req, env, ctx) {
   const vis = await viewerVis(req, ctx);
-  const rs = await env.DB.prepare(`SELECT id, slug, kind, name, name_hanja, status FROM places WHERE ${visSql(vis)} ORDER BY sort_order, name`).all();
-  const places = rs.results ?? [];
-  if (!places.length) return json({ items: [] });
   const pts = await env.DB.prepare(
-    `SELECT id, place_id FROM map_points WHERE place_id IS NOT NULL${vis === "public" ? " AND status='published'" : ""}`
-  ).all();
+    `SELECT id, place_id FROM map_points WHERE place_id IS NOT NULL AND kind IN (${OUTSIDE_POINT_KINDS.map(() => "?").join(",")})${vis === "public" ? " AND status='published'" : ""}`
+  ).bind(...OUTSIDE_POINT_KINDS).all();
+  const outside = new Set((pts.results ?? []).map((r) => r.place_id));
+  if (!outside.size) return json({ items: [] });
+  const rs = await env.DB.prepare(`SELECT id, slug, kind, name, name_hanja, status FROM places WHERE ${visSql(vis)} ORDER BY sort_order, name`).all();
+  const places = (rs.results ?? []).filter((p) => outside.has(p.id));
+  if (!places.length) return json({ items: [] });
   const byId = new Map(places.map((p) => [p.id, p]));
   const pointOf = new Map();
   for (const r of pts.results ?? []) if (byId.has(r.place_id)) pointOf.set(r.id, r.place_id);
