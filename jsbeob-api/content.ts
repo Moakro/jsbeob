@@ -93,6 +93,7 @@ async function routeContent(req, env, path, ctx) {
     if (r && m === "GET") return publicGetArticle(req, env, ctx, r[1], dec(r[2]));
     if (path === "/api/content/places" && m === "GET") return publicListPlaces(req, env, ctx);
     if (path === "/api/content/map-points" && m === "GET") return publicListPoints(env);
+    if (path === "/api/content/place-index" && m === "GET") return publicPlaceIndex(req, env, ctx);
     if (path === "/api/content/search" && m === "GET") return publicSearch(req, env);
     if (path === "/api/content/find" && m === "GET") return publicFind(req, env);
     if (path === "/api/content/backlinks" && m === "GET") return publicBacklinks(req, env);
@@ -383,6 +384,42 @@ async function publicListPlaces(req, env, ctx) {
   const rows = await withPointCoords(env, rs.results ?? []);
   const media = await loadMediaMap(env, rows.flatMap(imgIds), true);
   return json({ places: rows.map((r) => shapePlace(r, media)) });
+}
+/** 자료실 '장소' 탭 (2026-12-02) — 장소 페이지 전부를 지도 테마(태그) 순서로.
+ *  묶음 = 지도 칩 순서(t.sort_order, t.name), 묶음 안 = 칩 안 순서(tl.sort_order, mp.name). 여러 태그면 처음 묶음에만.
+ *  태그 없는 장소는 끝(sort_order, name). 아이콘·색은 지도 마커와 같은 pointStyles(map_points.icon 덮어쓰기 포함) */
+async function publicPlaceIndex(req, env, ctx) {
+  const vis = await viewerVis(req, ctx);
+  const rs = await env.DB.prepare(`SELECT id, slug, kind, name, name_hanja, status FROM places WHERE ${visSql(vis)} ORDER BY sort_order, name`).all();
+  const places = rs.results ?? [];
+  if (!places.length) return json({ items: [] });
+  const pts = await env.DB.prepare(
+    `SELECT id, place_id FROM map_points WHERE place_id IS NOT NULL${vis === "public" ? " AND status='published'" : ""}`
+  ).all();
+  const byId = new Map(places.map((p) => [p.id, p]));
+  const pointOf = new Map();
+  for (const r of pts.results ?? []) if (byId.has(r.place_id)) pointOf.set(r.id, r.place_id);
+  const styles = await pointStyles(env.DB, [...pointOf.keys()]);
+  const placeStyle = new Map([...pointOf].map(([pid, plid]) => [plid, styles.get(pid)]));
+  const tr = await env.DB.prepare(
+    `SELECT t.id, tl.owner_id AS pid FROM tags t JOIN tag_links tl ON tl.tag_id=t.id AND tl.owner_type='point'
+       JOIN map_points mp ON mp.id=tl.owner_id
+      WHERE t.on_map=1 AND t.status='active' AND mp.place_id IS NOT NULL
+      ORDER BY t.sort_order, t.name, tl.sort_order, mp.name`
+  ).all();
+  const items = [];
+  const done = new Set();
+  const add = (p, group) => {
+    done.add(p.id);
+    const st = placeStyle.get(p.id) ?? DOC_MARKER;
+    items.push({ id: p.id, slug: p.slug, kind: p.kind, name: p.name, name_hanja: p.name_hanja, status: p.status, href: refHref("place", p), color: st.color, icon: st.icon, group });
+  };
+  for (const r of tr.results ?? []) {
+    const plid = pointOf.get(r.pid);
+    if (plid && !done.has(plid)) add(byId.get(plid), r.id);
+  }
+  for (const p of places) if (!done.has(p.id)) add(p, null);
+  return json({ items });
 }
 async function publicGetPlace(req, env, ctx, slug) {
   const vis = await viewerVis(req, ctx);

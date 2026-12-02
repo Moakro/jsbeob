@@ -2,6 +2,7 @@
 import DraftBadge from "./DraftBadge.astro";
 import SeriesBadge from "./SeriesBadge.astro";
 import { BJG_LABEL } from "../../lib/content-types";
+import { iconPath } from "../../lib/map-categories";
 const { rows } = Astro.props;
 ---
 
@@ -12,6 +13,12 @@ const { rows } = Astro.props;
       <a href={r.href}>
         {" "}
         {r.series && <SeriesBadge count={r.series.count} />}{" "}
+        {/* 장소 줄: 지도 마커와 같은 색·아이콘 (2026-12-02) */}
+        {r.marker && (
+          <span class:list={["mk", { doc: r.marker.icon === "doc" }]} style={`background:${r.marker.color}`} aria-hidden="true">
+            <svg viewBox="0 -960 960 960" width="16" height="16"><path d={iconPath(r.marker.icon)} fill="currentColor"></path></svg>
+          </span>
+        )}{" "}
         <span class="t">
           {" "}
           {r.title} {r.bjg && <span class="bjg" title={BJG_LABEL}>법종교</span>} {r.hanja && <span class="hanja">{r.hanja}</span>}{" "}
@@ -65,6 +72,24 @@ const { rows } = Astro.props;
     line-height: 1.5;
     vertical-align: 2px;
     white-space: nowrap;
+  }
+  .mk {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    box-sizing: border-box;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--color-rule);
+    color: #fff;
+  }
+  .mk.doc {
+    border-color: #4a4038;
+    box-shadow: none;
+    color: #4a4038;
   }
   .hanja {
     margin-left: 6px;
