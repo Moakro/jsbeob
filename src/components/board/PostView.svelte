@@ -324,7 +324,10 @@
     {/if}
 
     {#if themePoints.length}
-      <ThemeRows points={themePoints} current={themeCurrent} />
+      <!-- 넓은 화면(>860px)은 오른쪽 옆 목록이 같은 번호 줄이라 숨기고, 좁은 화면(옆 목록 없음)에서만 보인다 (2026-12-02) -->
+      <div class="theme-rows-narrow">
+        <ThemeRows points={themePoints} current={themeCurrent} />
+      </div>
     {/if}
 
     {#if series && series.items.length}
@@ -364,6 +367,11 @@
 {/if}
 
 <style>
+  @media (min-width: 861px) {
+    .theme-rows-narrow {
+      display: none;
+    }
+  }
   .lock {
     display: inline-block;
     padding: 1px 8px;

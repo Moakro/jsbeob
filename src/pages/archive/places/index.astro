@@ -1,14 +1,15 @@
 ---
-// 자료실 '장소' 탭 (2026-12-02 오너 결정·정정) — 법종교 밖 장소 페이지만(전각은 상단 '전각' 메뉴) 지도 테마(태그) 순서로.
+// 자료실 '장소' 탭 (2026-12-02 오너 결정·정정) — 법종교 밖 장소 페이지만(전각은 상단 '전각' 메뉴) 최근 등록순으로.
 // 묶음 사이는 구분선만(자료실 첫 화면 도서 목록의 법종교/나머지 구분과 같은 선). 비공개는 관리자에게만 배지로.
 import Base from "../../../layouts/Base.astro";
-import { listLibraryCategories } from "../../../lib/content";
+import { listLibraryCategories, listPlaceIndex, listThemes } from "../../../lib/content";
 import ArchiveTabs from "../../../components/content/ArchiveTabs.astro";
 import LibRows from "../../../components/content/LibRows.astro";
-import { placeTabGroups } from "../../../lib/library-rows";
+import { placeRecentGroups } from "../../../lib/library-rows";
 export const prerender = false;
-// 맨 위 묶음 = 지도 테마(누르면 테마 틀), 그 아래 구분선, 장소 — 장소 단독 페이지의 옆 목록과 같은 목록(placeTabGroups)
-const [categories, { groups }] = await Promise.all([listLibraryCategories(Astro.request), placeTabGroups(Astro.request)]);
+// 맨 위 묶음 = 지도 테마(누르면 테마 틀), 그 아래 구분선, 장소 최근 등록순 — 장소 단독 페이지의 옆 목록·'전체' 탭 장소 상자와 같은 규칙(placeRecentGroups, 2026-12-02)
+const [categories, themes, places] = await Promise.all([listLibraryCategories(Astro.request), listThemes(Astro.request), listPlaceIndex(Astro.request)]);
+const groups = placeRecentGroups(themes, places);
 ---
 
 <Base title="장소 · 자료실" description="증산법종교 자료실 — 장소" tight>

@@ -85,4 +85,10 @@ const description = (place ?? about)?.summary ?? void 0;
   .post-wrap {
     margin-top: 20px;
   }
+  /* 본문 아래 번호 장소 목록 — 넓은 화면(>860px)은 오른쪽 옆 목록과 같아 숨긴다 (2026-12-02) */
+  @media (min-width: 861px) {
+    .rows {
+      display: none;
+    }
+  }
 </style>
