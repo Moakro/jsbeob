@@ -1443,8 +1443,9 @@
       animation: none;
     }
   }
+  /* --km-bottom-lift: 오른쪽 아래 ＋ 버튼(IntakeFab)과 겹치지 않게 지도 화면이 올리는 높이 (2026-12-02) */
   .km-bottom {
-    bottom: 32px;
+    bottom: calc(32px + var(--km-bottom-lift, 0px));
     gap: 8px;
   }
   .km-btn,
@@ -1583,6 +1584,9 @@
     .km-bottom,
     .km-toast {
       bottom: calc(32px + min(var(--jb-sheet-h, 0px), 40dvh));
+    }
+    .km-bottom {
+      bottom: calc(32px + var(--km-bottom-lift, 0px) + min(var(--jb-sheet-h, 0px), 40dvh));
     }
     .km-bottom {
       transition: bottom 0.2s ease-out;
