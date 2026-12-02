@@ -6,6 +6,7 @@
   // 복원(2026-11-01): 배포본 SSR(Base 청크)·클라이언트(_astro/RefDrawer.*.js) 기준.
   import { onMount, tick } from "svelte";
   import { confirmNavigate } from "../lib/confirm";
+  import DotPager from "./DotPager.svelte";
 
   interface Ref {
     kind: string;
@@ -235,13 +236,17 @@
       await showAnchor(anchor);
       return;
     }
-    // 테마 밖의 장소를 하나 더하면(검색·다른 마커) 다시 '장소 비우기'가 쓸모 있다
-    if (!modal) themeBundle = false;
-    themePost = null;
-    tabs = [...tabs, { key: k, card: null, error: null, backlinks: null }];
     dir = 1;
     swipeFrom = 0;
-    active = tabs.length - 1;
+    if (mapPage && !modal) {
+      // 지도 페이지: 마커·검색으로 고른 장소는 그 하나만(카드를 쌓지 않음). 테마 밖 장소면 테마도 끝난다 (2026-12-02)
+      endTheme();
+      tabs = [{ key: k, card: null, error: null, backlinks: null }];
+      active = 0;
+    } else {
+      tabs = [...tabs, { key: k, card: null, error: null, backlinks: null }];
+      active = tabs.length - 1;
+    }
     await loadCard(k);
     await tick();
     root?.querySelector(".sd-body")?.scrollTo(0, 0);
@@ -266,9 +271,9 @@
     };
     if (i >= 0) tabs[i].card = card;
     else {
-      if (!modal) themeBundle = false;
-      themePost = null;
-      tabs = [...tabs, { key: k, card, error: null, backlinks: null }];
+      // 테마 쪽 넘김 뒤에는 주석 카드를 하나만 둔다
+      const base = theme ? tabs.filter((t) => !t.key.startsWith("note:")) : tabs;
+      tabs = [...base, { key: k, card, error: null, backlinks: null }];
     }
     open = true;
     tab = "refs";
@@ -333,68 +338,88 @@
     (modal && location.pathname.startsWith("/jeongak/")) ||
     new URL(href, location.href).pathname.replace(/\/?$/, "/") === location.pathname.replace(/\/?$/, "/");
 
-  /** 지도 테마 버튼(칩)으로 연 묶음인가 — 그때는 '장소 비우기'를 숨긴다(칩을 다시 누르면 닫힌다, 2026-11-21) */
-  let themeBundle = $state(false);
+  // ── 지도 테마(칩, 2026-12-02 개편) ──
+  // 첫 쪽 = 테마 소개(테마 자료 글이 있으면) + 번호 붙은 장소 목록, 다음 쪽들 = 장소 페이지(테마 순서, 번호 = 지도 마커 번호).
+  // 쪽 넘김은 다른 서랍 카드와 같은 tabs 로 — 0번 = 소개, 1번부터 장소. 테마 자료 글(kind=theme)은 서버가
+  // 소개 + 장소 페이지를 [data-theme-point] 묶음으로 이어 주므로 여기서 쪽마다 나눈다.
+  type ThemePoint = { id: string; name: string; color: string; icon: string };
+  let theme = $state<{ name: string; key: string; points: ThemePoint[] } | null>(null);
+  /** 모바일: 테마가 켜진 동안 아래로 내리면 닫지 않고 한 줄로 접는다 */
+  let mini = $state(false);
 
-  // ── 테마 자료 글(2026-11-28) — 태그에 자료 글이 지정된 칩은 장소 카드 대신 그 글 하나를 띄우고,
-  // 마커·‹ › 로 글 안의 그 장소 대목(지도 블록 위 소제목부터)으로 스크롤한다.
-  // 2026-12-02: 서버가 테마 소개 글 + 장소 페이지들을 이어 준다(kind=theme) — 장소 자리는 [data-theme-point] 묶음.
-  /** 테마 글 카드 key(post:<id>)와 장소 순서 */
-  let themePost = $state<{ key: string; points: string[] } | null>(null);
-  let themeIdx = $state(0);
-  const inTheme = $derived(!!themePost && view === "card" && tabs[active]?.key === themePost.key);
-
-  /** 글 안 그 장소 대목으로 부드럽게 */
-  async function scrollToPoint(id: string) {
-    for (let n = 0; n < 100; n++) {
-      await tick();
-      const body = root?.querySelector<HTMLElement>(".sd-body.sd-slide");
-      const part = body?.querySelector<HTMLElement>(`.sd-content [data-theme-point="${CSS.escape(id)}"]`);
-      const blk = part ?? body?.querySelector<HTMLElement>(`.sd-content .blk-map[data-map-point="${CSS.escape(id)}"]`);
-      if (body && blk) {
-        // 지도 블록 위쪽의 가까운 소제목(앞 장소의 지도 블록을 넘지 않음)
-        let start: HTMLElement = blk;
-        for (let el = part ? null : (blk.previousElementSibling as HTMLElement | null); el; el = el.previousElementSibling as HTMLElement | null) {
-          if (el.matches(".blk-map")) break;
-          if (el.matches(".blk-heading")) {
-            start = el;
-            break;
-          }
-        }
-        const top = start.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
-        body.scrollTo({ top: Math.max(0, top - 12), behavior: reduceMotion() ? "auto" : "smooth" });
-        return;
-      }
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-  function themeGo(i: number) {
-    if (!themePost) return;
-    const n = themePost.points.length;
-    themeIdx = (i + n) % n;
-    scrollToPoint(themePost.points[themeIdx]);
+  /** 테마를 끝낸다(테마 밖 장소를 고름) — 지도에도 알려 칩을 끈다 */
+  function endTheme() {
+    if (!theme) return;
+    theme = null;
+    mini = false;
+    window.dispatchEvent(new CustomEvent("jb:drawer-theme-end"));
   }
 
-  function openThemePost(postId: string, points: string[], at: number) {
-    themeBundle = true;
-    const key = keyOf("theme", postId);
-    themePost = { key, points };
-    themeIdx = Math.max(0, Math.min(at, points.length - 1));
-    tabs = [{ key, card: null, error: null, backlinks: null }];
+  function openTheme(d: any) {
+    const items: any[] = d.items;
+    const kind = items[0]?.kind ?? "point";
+    const post: string | null = d.post ?? null;
+    const t = {
+      name: String(d.label ?? ""),
+      key: post ? keyOf("theme", post) : keyOf("tag", String(d.tag ?? "")),
+      points: items.map((x) => ({ id: x.id, name: x.name ?? "", color: x.color ?? "", icon: x.icon ?? "" })),
+    };
+    theme = t;
+    tabs = [
+      {
+        key: t.key,
+        card: { kind: "theme", id: post ?? "", label: "", title: t.name, body_html: "" },
+        error: null,
+        backlinks: [],
+      },
+      ...t.points.map((p) => ({ key: keyOf(kind, p.id), card: null, error: null, backlinks: null })),
+    ];
     active = 0;
     dir = 1;
     swipeFrom = 0;
     tab = "refs";
     view = "card";
     expanded = false;
+    mini = false;
     open = true;
-    loadCard(key);
+    if (post) loadTheme(post, t.key);
+    else for (const x of tabs.slice(1)) loadCard(x.key);
     tick().then(() => root?.querySelector(".sd-body")?.scrollTo(0, 0));
   }
 
-  function openBundle(items: { kind: string; id: string }[], at: number, asModal: boolean, theme = false) {
-    if (!asModal) themeBundle = theme;
-    themePost = null;
+  /** 테마 자료 글을 소개 쪽과 장소 쪽들로 나눈다. 글에 없는 장소는 장소 카드로 */
+  async function loadTheme(post: string, key: string) {
+    const fill = () => {
+      for (const x of tabs.slice(1)) if (!x.card) loadCard(x.key);
+    };
+    try {
+      const res = await fetch(`/api/content/card?kind=theme&id=${encodeURIComponent(post)}`);
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.card) throw new Error();
+      if (theme?.key !== key) return;
+      const tpl = document.createElement("template");
+      tpl.innerHTML = d.card.body_html ?? "";
+      const parts = [...tpl.content.children].filter((el): el is HTMLElement => el.matches("section.theme-part"));
+      const intro = parts.find((p) => !p.hasAttribute("data-theme-point"));
+      const t0 = tabs.find((x) => x.key === key);
+      if (t0) t0.card = { ...d.card, body_html: intro?.outerHTML ?? "" };
+      for (const p of parts) {
+        const pid = p.getAttribute("data-theme-point");
+        const x = pid ? tabs.find((y) => y.key.endsWith(`:${pid}`) && y.key !== key) : null;
+        if (!pid || !x || x.card) continue;
+        // 장소 이름은 서랍 머리에 — 본문의 장소 제목 줄은 뺀다
+        const h = [...p.children].find((el): el is HTMLElement => el.matches(".blk-heading.is-place"));
+        const title = h?.textContent?.trim() || theme.points.find((q) => q.id === pid)?.name || "";
+        h?.remove();
+        x.card = { kind: "point", id: pid, label: theme.name, title, body_html: p.outerHTML };
+      }
+    } catch {
+      // 테마 글을 못 불러오면 장소 카드로만
+    }
+    if (theme?.key === key) fill();
+  }
+
+  function openBundle(items: { kind: string; id: string }[], at: number, asModal: boolean) {
     if (asModal && !modal) {
       saved = { tabs: $state.snapshot(tabs) as Tab[], active, view, open, tab };
       modal = true;
@@ -436,6 +461,8 @@
   let noFab = $state(false);
   let sheetMedia = $state(false);
   const sheet = $derived(sheetMedia);
+  /** 모바일 지도 페이지에서 테마가 켜진 동안 — 닫지 않고 한 줄로 접는다 */
+  const canMini = $derived(sheetMedia && !!theme && mapPage && !modal);
   let vh = $state(800);
   let expanded = $state(false);
   let dragH = $state<number | null>(null);
@@ -443,7 +470,9 @@
   let justDragged = false;
   const lowH = $derived(Math.round(vh * 0.3));
   const highH = $derived(Math.round(vh * 0.85));
-  const sheetH = $derived(dragH ?? (expanded ? highH : lowH));
+  /** 접힌 테마 줄 높이(손잡이 30 + 한 줄) */
+  const MINI_H = 82;
+  const sheetH = $derived(dragH ?? (mini ? MINI_H : expanded ? highH : lowH));
 
   function gripDown(e: PointerEvent) {
     if (e.button !== 0) return;
@@ -470,11 +499,24 @@
   /** 끌기를 놓았을 때 — 위로 40px 이상이면 펼치기, 아래로 40px 이상이면 접기(이미 접혀 있으면 닫기) */
   function finishDrag(dy: number, h: number) {
     dragH = null;
-    if (dy <= -40) expanded = true;
-    else if (dy >= 40) {
+    if (dy <= -40) {
+      if (mini) mini = false;
+      else expanded = true;
+    } else if (dy >= 40) {
       if (expanded && h >= lowH * 0.55) expanded = false;
-      else open = false;
+      else if (canMini) {
+        // 테마가 켜진 동안은 닫지 않고 한 줄로 접는다(테마 버튼으로 끄면 닫힘)
+        expanded = false;
+        mini = true;
+      } else open = false;
     }
+  }
+  /** 닫기 단추 — 모바일 테마는 접기 */
+  function closeDrawer() {
+    if (canMini) {
+      expanded = false;
+      mini = true;
+    } else open = false;
   }
 
   // 머리 줄로 끌기 (2026-11-21) — 손잡이뿐 아니라 제목 줄 어디를 잡아도. 버튼·링크는 그대로 눌린다.
@@ -541,7 +583,9 @@
     dragH = null;
   }
   function gripClick() {
-    if (!justDragged) expanded = !expanded;
+    if (justDragged) return;
+    if (mini) mini = false;
+    else expanded = !expanded;
   }
 
   // 일반 페이지 시트는 크게 연다
@@ -575,9 +619,10 @@
     active = Math.max(0, Math.min(active, tabs.length - 1));
   }
 
+  /** 지도 칩을 끔(jb:drawer-clear) — 서랍을 닫는다 */
   function clearAll() {
-    themeBundle = false;
-    themePost = null;
+    theme = null;
+    mini = false;
     tabs = [];
     active = 0;
     view = "list";
@@ -591,14 +636,16 @@
   let swipe: { id: number; x0: number; y0: number; lock: "x" | "y" | null; w: number } | null = null;
   const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+  /** 끝에서 멈춘다(점 넘김 ‹ › 와 같게) */
   function step(d: number, from = 0) {
-    if (tabs.length < 2) return;
+    const to = active + d;
+    if (to < 0 || to >= tabs.length) return;
     dir = d;
     swipeFrom = from;
-    active = (active + d + tabs.length) % tabs.length;
+    active = to;
   }
   function goTo(i: number) {
-    if (i === active) return;
+    if (i === active || i < 0 || i >= tabs.length) return;
     dir = i > active ? 1 : -1;
     swipeFrom = 0;
     active = i;
@@ -727,32 +774,15 @@
     const onBundle = (e: Event) => {
       const d = (e as CustomEvent).detail;
       if (!Array.isArray(d?.items)) return;
-      if (d.post && !d.modal) openThemePost(d.post, d.items.map((x: any) => x.id), d.active ?? 0);
-      else openBundle(d.items, d.active ?? 0, !!d.modal, !!d.theme);
+      if (d.theme && !d.modal) openTheme(d);
+      else openBundle(d.items, d.active ?? 0, !!d.modal);
     };
     const onClear = () => clearAll();
     const onOpen = (e: Event) => {
       const d = (e as CustomEvent).detail;
       if (!d?.kind || !d?.id) return;
       if (sheet) expanded = false;
-      // 테마 글을 보는 중에 그 테마 장소 마커를 누르면 글 안 그 대목으로
-      const ti = themePost && d.kind === "point" ? themePost.points.indexOf(d.id) : -1;
-      if (themePost && ti >= 0) {
-        const k = themePost.key;
-        const i = tabs.findIndex((t) => t.key === k);
-        if (i >= 0) {
-          if (i !== active) {
-            dir = i > active ? 1 : -1;
-            swipeFrom = 0;
-            active = i;
-          }
-          open = true;
-          tab = "refs";
-          view = "card";
-          themeGo(ti);
-          return;
-        }
-      }
+      // 테마 장소 마커면 그 장소 쪽으로 넘어가고(openCard 가 찾음), 테마 밖 장소면 그 하나만
       openCard(d.kind, d.id);
     };
     // 지도 페이지(장소 시트)
@@ -831,12 +861,7 @@
 
   // 지도가 선택 마커를 맞추도록 서랍 상태를 알린다
   $effect(() => {
-    const key =
-      open && view === "card"
-        ? inTheme && themePost
-          ? `point:${themePost.points[themeIdx]}`
-          : (tabs[active]?.key ?? null)
-        : null;
+    const key = open && view === "card" ? (tabs[active]?.key ?? null) : null;
     window.dispatchEvent(new CustomEvent("jb:drawer-state", { detail: { open, key, count: tabs.length } }));
   });
 </script>
@@ -939,6 +964,33 @@
         onclick={gripClick}><span aria-hidden="true"></span></button
       >
     {/if}
+    {#if mini && canMini && theme}
+      <!-- 접힌 테마 줄: 테마 이름 · 지금 장소 · ‹ › — 누르거나 위로 끌면 펼침 -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions — 키보드는 손잡이(button)로 펼친다 -->
+      <div
+        class="sd-mini"
+        onpointerdown={headDown}
+        onpointermove={gripMove}
+        onpointerup={gripUp}
+        onpointercancel={gripCancel}
+        onclick={(e) => {
+          if (!justDragged && !(e.target as Element).closest("button")) mini = false;
+        }}
+      >
+        <strong class="sd-page">{theme.name}</strong>
+        <span class="mini-cur">{active > 0 ? (current?.card?.title ?? theme.points[active - 1]?.name ?? "") : ""}</span>
+        <button type="button" class="sd-arrow" aria-label="이전 장소" disabled={active <= 0} onclick={() => step(-1)}
+          >‹</button
+        >
+        <button
+          type="button"
+          class="sd-arrow"
+          aria-label="다음 장소"
+          disabled={active >= tabs.length - 1}
+          onclick={() => step(1)}>›</button
+        >
+      </div>
+    {:else}
     <!-- 복원: 배포본 템플릿의 공백으로 보아 이 자리에 주석이 둘 있었다 -->
     <!-- 지도에서 연 장소 카드는 머리에 장소 이름 -->
     <!-- svelte-ignore a11y_no_static_element_interactions — 끌기는 손잡이(button)와 같은 보조 동작, 키보드는 손잡이로 -->
@@ -953,7 +1005,7 @@
       {#if mapMode && view === "card" && current}
         <div class="sd-title">
           {#if current.card}
-            <span class="chip">{current.card.label}</span>
+            {#if current.card.label}<span class="chip">{current.card.label}</span>{/if}
             <strong class="sd-page">{current.card.title}</strong>
             {#if current.card.title_hanja}<span class="hanja">({current.card.title_hanja})</span>{/if}
           {:else}
@@ -967,8 +1019,8 @@
         type="button"
         class="sd-collapse"
         title="닫기"
-        aria-label={sheet ? "시트 닫기" : "서랍 닫기"}
-        onclick={() => (open = false)}
+        aria-label={sheet ? (canMini ? "시트 접기" : "시트 닫기") : "서랍 닫기"}
+        onclick={closeDrawer}
       >
         {#if sheet}
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
@@ -1132,6 +1184,21 @@
               {#if t.card.hero}<img class="sd-hero" src={t.card.hero.url} alt={t.card.hero.alt ?? ""} />{/if}
               {#if t.card.summary}<p class="sd-summary">{t.card.summary}</p>{/if}
               <div class="prose sd-content">{@html t.card.body_html}</div>
+              {#if t.card.kind === "theme" && theme}
+                <!-- 테마 장소 목록 — 번호 = 지도 마커 번호, 모양은 자료실 줄 목록(LibRows)과 같게 -->
+                <ul class="th-rows">
+                  {#each theme.points as p, i (p.id)}
+                    <li>
+                      <button type="button" onclick={() => goTo(i + 1)}>
+                        <span class="mk" class:doc={p.icon === "doc"} style:background={p.color} aria-hidden="true"
+                          >{i + 1}</span
+                        >
+                        <span class="t">{p.name}</span>
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
               {#if t.backlinks && t.backlinks.length}
                 <section class="sd-back-links">
                   <h4>
@@ -1152,45 +1219,19 @@
           </div>
         {/each}
       </div>
-      {#if inTheme && themePost && themePost.points.length > 1}
-        <footer class="sd-foot" class:is-map={mapMode}>
-          <div class="sd-nav">
-            <button type="button" class="sd-arrow" aria-label="이전 장소" onclick={() => themeGo(themeIdx - 1)}>‹</button>
-            <div class="dots">
-              {#each themePost.points as pid, i (pid)}
-                <button
-                  type="button"
-                  class:on={i === themeIdx}
-                  aria-label={`${i + 1}번째 장소`}
-                  onclick={() => themeGo(i)}
-                ></button>
-              {/each}
-            </div>
-            <button type="button" class="sd-arrow" aria-label="다음 장소" onclick={() => themeGo(themeIdx + 1)}>›</button>
-          </div>
-        </footer>
-      {:else if tabs.length > 1}
-        <footer class="sd-foot" class:is-map={mapMode}>
-          <div class="sd-nav">
-            <button type="button" class="sd-arrow" aria-label="이전 카드" onclick={() => step(-1)}>‹</button>
-            <div class="dots">
-              {#each tabs as t, i (t.key)}
-                <button
-                  type="button"
-                  class:on={i === active}
-                  aria-label={t.card?.title ?? `${i + 1}번째 카드`}
-                  title={t.card?.title ?? ""}
-                  onclick={() => goTo(i)}
-                ></button>
-              {/each}
-            </div>
-            <button type="button" class="sd-arrow" aria-label="다음 카드" onclick={() => step(1)}>›</button>
-          </div>
-          {#if mapPage && !modal && !themeBundle}
-            <button type="button" class="sd-clear" onclick={clearAll}>장소 비우기</button>
-          {/if}
+      {#if tabs.length > 1}
+        <footer class="sd-foot">
+          <DotPager
+            count={tabs.length}
+            current={active}
+            prevLabel={theme ? "이전 장소" : "이전 카드"}
+            nextLabel={theme ? "다음 장소" : "다음 카드"}
+            dotLabel={(i) => tabs[i]?.card?.title ?? `${i + 1}번째 카드`}
+            ongo={goTo}
+          />
         </footer>
       {/if}
+    {/if}
     {/if}
   </aside>
 {/if}
@@ -1740,44 +1781,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
-    padding: 8px;
+    padding: 6px 8px;
     border-top: 1px solid var(--color-rule);
   }
-  .sd-nav {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-  }
-  .sd-foot.is-map {
-    justify-content: space-between;
-    padding: 8px 14px;
-  }
-  .sd-foot.is-map .sd-nav {
-    gap: 10px;
-  }
-  .sd-foot.is-map .dots {
-    flex-wrap: wrap;
-  }
-  .sd-clear {
-    flex: none;
-    height: 32px;
-    padding: 0 14px;
-    border: 1px solid var(--color-primary);
-    border-radius: var(--radius-md);
-    background: #fff;
-    color: var(--color-primary);
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .sd-clear:active {
-    background: var(--color-primary-bg);
+  .sd-foot > :global(.nav) {
+    flex: 1;
   }
   .sd-arrow {
+    flex: none;
     width: 32px;
     height: 32px;
     border-radius: 50%;
@@ -1787,21 +1798,92 @@
     font-size: 1.1rem;
     color: var(--color-muted);
   }
-  .dots {
-    display: flex;
-    gap: 6px;
+  .sd-arrow:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
-  .dots button {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    border: 0;
+  /* 모바일 접힌 테마 줄 */
+  .sd-mini {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 0;
+    padding: 0 14px;
+    background: var(--color-primary-bg);
+    touch-action: none;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sd-mini .sd-page {
+    flex: none;
+    max-width: 45%;
+  }
+  .mini-cur {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  /* 테마 장소 목록 — LibRows(자료실 줄 목록)와 같은 모양, 아이콘 자리에 마커 번호 */
+  .th-rows {
+    list-style: none;
+    margin: 16px 0 0;
     padding: 0;
-    background: var(--color-rule);
+    border-top: 1px solid var(--color-rule);
+  }
+  .sd-content:empty + .th-rows {
+    margin-top: 0;
+  }
+  .th-rows li {
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .th-rows button {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 4px;
+    border: 0;
+    background: none;
+    color: var(--color-ink);
+    font: inherit;
+    text-align: left;
     cursor: pointer;
   }
-  .dots button.on {
-    background: var(--color-muted);
+  .th-rows button:hover .t {
+    color: var(--color-primary);
+  }
+  .th-rows .t {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .th-rows .mk {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    box-sizing: border-box;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--color-rule);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .th-rows .mk.doc {
+    border-color: #4a4038;
+    box-shadow: none;
+    color: #4a4038;
   }
   .dim {
     color: var(--color-muted);

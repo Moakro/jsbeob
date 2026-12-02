@@ -238,9 +238,17 @@
     crowded = out;
   }
 
+  /** 지도 테마(칩)가 켜졌나 — 본문 지도 묶음(MapBundle)은 아님 */
+  const themeOn = () => activeCat !== null && activeCat !== BUNDLE_KEY && mode === "display";
+
   function paintMarkers() {
     const members = membersOf(activeCat);
     const order = new Map(members.map((id, i) => [id, i + 1]));
+    // 장소명 배지(2026-12-02): 테마가 켜지면 테마 장소마다, 아니면 고른 장소 하나만(본문 지도 묶음 제외)
+    const badgeOf = (k: string, name: string, sel: boolean) =>
+      !isBundle && mode === "display" && (sel || (themeOn() && order.has(k)))
+        ? `<span class="km-badge${sel ? " is-sel" : ""}">${escapeHtml(name)}</span>`
+        : "";
     for (const m of markers) {
       const st = styleOf(m.place);
       const doc = st.icon === "doc" ? " is-doc" : "";
@@ -252,7 +260,7 @@
       if (selected) {
         const bounce = bounceId === k ? " is-bounce" : "";
         m.el.className = `km-mk is-selected${bounce}${doc}`;
-        m.el.innerHTML = `<span class="km-drop"><svg viewBox="0 0 34 46" width="34" height="46" aria-hidden="true"><path d="M17 44 C 12 34 4 25 4 17 A 13 13 0 1 1 30 17 C 30 25 22 34 17 44 Z" fill="${st.color}" stroke="${doc ? "#4a4038" : "#fff"}" stroke-width="2"/></svg><span class="km-drop-icon">${inner}</span></span>`;
+        m.el.innerHTML = `${badgeOf(k, m.place.name, true)}<span class="km-drop"><svg viewBox="0 0 34 46" width="34" height="46" aria-hidden="true"><path d="M17 44 C 12 34 4 25 4 17 A 13 13 0 1 1 30 17 C 30 25 22 34 17 44 Z" fill="${st.color}" stroke="${doc ? "#4a4038" : "#fff"}" stroke-width="2"/></svg><span class="km-drop-icon">${inner}</span></span>`;
         m.overlay.setZIndex(30);
       } else if (faded || crowded.has(k)) {
         m.el.className = (faded ? "km-mk is-dot is-faded" : "km-mk is-dot") + doc;
@@ -260,17 +268,42 @@
         m.overlay.setZIndex(faded ? 1 : 5);
       } else {
         m.el.className = `km-mk${doc}${num !== undefined ? " is-num" : ""}`;
-        m.el.innerHTML = `<span class="km-pin" style="background:${st.color}">${inner}</span>`;
+        m.el.innerHTML = `<span class="km-pin" style="background:${st.color}">${inner}</span>${badgeOf(k, m.place.name, false)}`;
         m.overlay.setZIndex(num !== undefined ? 12 : 10);
       }
     }
     bounceId = null;
   }
 
+  /** 테마 배지끼리 겹치면(많이 축소) 배지를 숨기고 번호만 — 고른 장소 배지는 남긴다 */
+  function fitBadges() {
+    if (!container || !map) return;
+    container.classList.remove("km-badges-off"); // 숨긴 배지는 폭이 0 이므로 먼저 보이게 하고 잰다
+    const proj = map.getProjection();
+    const rs = markers
+      .map((m) => {
+        const b = m.el.querySelector<HTMLElement>(".km-badge");
+        if (!b) return null;
+        const p = proj.containerPointFromCoords(m.overlay.getPosition());
+        const w = b.offsetWidth;
+        return { l: p.x - w / 2, r: p.x + w / 2, t: p.y + b.offsetTop - 15, b: p.y + b.offsetTop - 15 + b.offsetHeight };
+      })
+      .filter((x): x is { l: number; r: number; t: number; b: number } => !!x);
+    let hit = false;
+    for (let i = 0; i < rs.length && !hit; i++)
+      for (let j = i + 1; j < rs.length; j++)
+        if (rs[i].l < rs[j].r && rs[j].l < rs[i].r && rs[i].t < rs[j].b && rs[j].t < rs[i].b) {
+          hit = true;
+          break;
+        }
+    container.classList.toggle("km-badges-off", hit);
+  }
+
   function repaint() {
     if (!useHtml) return;
     measureCrowd();
     paintMarkers();
+    fitBadges();
   }
 
   $effect(() => {
@@ -283,9 +316,11 @@
     selectedId = keyOf(p);
     bounceId = selectedId;
     repaint();
+    // 테마 장소면 그 장소로 살짝 옮긴다(서랍이 그 장소 쪽으로 넘어감)
+    const inTheme = themeOn() && membersOf(activeCat).includes(selectedId);
     if (p.id)
       window.dispatchEvent(new CustomEvent("jb:drawer-open", { detail: { kind: drawerKind, id: p.id } }));
-    revealMarker(selectedId, "ifHidden");
+    revealMarker(selectedId, inTheme ? "center" : "ifHidden");
   }
 
   /** 서랍·검색창에 가리지 않는 지도 영역 */
@@ -352,29 +387,50 @@
     }
     const ids = membersOf(c.key);
     if (!ids.length) return flash(`지도에 위치가 등록된 ${c.label}${josaIga(c.label)} 아직 없습니다.`);
-    openBundle(c.key, ids, ids[0], false, c.themePost ?? null);
+    openBundle(c.key, ids, ids[0], false, c.themePost ?? null, c.label);
   }
 
   const SINGLE_LEVEL = 4;
 
   /** 칩·본문 묶음 열기 — 서랍에 장소 목록을 넘기고 지도를 그 장소들에 맞춘다 */
-  function openBundle(key: string, ids: string[], first: string, modal: boolean, post: string | null = null) {
+  function openBundle(
+    key: string,
+    ids: string[],
+    first: string,
+    modal: boolean,
+    post: string | null = null,
+    label = "",
+  ) {
     activeCat = key;
     if (mode === "input") {
       repaint();
       fitTo(ids, true);
       return;
     }
-    selectedId = first;
-    bounceId = first;
+    // 테마(칩)는 어느 장소도 고르지 않는다 — 마커는 번호만, 서랍은 테마 소개 + 장소 목록부터 (2026-12-02)
+    selectedId = modal ? first : null;
+    bounceId = selectedId;
     repaint();
     const active = Math.max(0, ids.indexOf(first));
+    const byId = new Map(places.map((p) => [keyOf(p), p]));
     const send = () =>
       window.dispatchEvent(
         new CustomEvent("jb:drawer-bundle", {
-          // theme: 테마(칩) 묶음 — 서랍이 '장소 비우기'를 숨긴다(칩을 다시 누르면 비워진다)
-          // post: 테마 자료 글 — 서랍이 장소 카드 대신 이 글을 띄운다
-          detail: { items: ids.map((id) => ({ kind: drawerKind, id })), active, modal, theme: !modal, post },
+          // theme: 테마(칩) — 서랍이 소개·목록 쪽 + 장소 쪽들로 넘긴다. label: 테마 이름, tag: 칩 key
+          // post: 테마 자료 글 — 소개와 장소 페이지를 이 글(kind=theme)에서 나눠 쓴다
+          detail: {
+            items: ids.map((id) => {
+              const p = byId.get(id);
+              const st = p ? styleOf(p) : null;
+              return { kind: drawerKind, id, name: p?.name ?? "", color: st?.color ?? "", icon: st?.icon ?? "" };
+            }),
+            active,
+            modal,
+            theme: !modal,
+            post,
+            label,
+            tag: key,
+          },
         }),
       );
     if ((window as any).__jbDrawerReady) send();
@@ -691,6 +747,11 @@
     let inputMarker: any = null;
     let gotoHandler: ((e: Event) => void) | null = null;
     if (useHtml) window.addEventListener("jb:drawer-state", onDrawerState);
+    // 서랍에서 테마 밖 장소를 고르면(검색 등) 테마 칩을 끈다
+    const onThemeEnd = () => {
+      if (activeCat !== null && !isBundle) activeCat = null;
+    };
+    if (useHtml) window.addEventListener("jb:drawer-theme-end", onThemeEnd);
 
     loadKakaoMaps()
       .then((kakao) => {
@@ -827,7 +888,14 @@
       if (initialCat && !isBundle) {
         const ids = membersOf(initialCat);
         if (ids.length)
-          openBundle(initialCat, ids, ids[0], false, categories.find((c) => c.key === initialCat)?.themePost ?? null);
+          openBundle(
+            initialCat,
+            ids,
+            ids[0],
+            false,
+            categories.find((c) => c.key === initialCat)?.themePost ?? null,
+            categories.find((c) => c.key === initialCat)?.label ?? "",
+          );
         return;
       }
       // 본문 지도 묶음
@@ -849,6 +917,7 @@
       if (toastTimer) clearTimeout(toastTimer);
       stopPan();
       window.removeEventListener("jb:drawer-state", onDrawerState);
+      window.removeEventListener("jb:drawer-theme-end", onThemeEnd);
     };
   });
 
@@ -1697,6 +1766,23 @@
   :global(.km-mk.is-faded .km-dot) {
     opacity: 0.8;
     border-color: #ffffffd9;
+  }
+  /* 장소명 배지 — 마커 아래, 글자 길이에 맞춘 상자 (2026-12-02) */
+  :global(.km-badge) {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 3px);
+    transform: translateX(-50%);
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #000000a6;
+    color: #fff;
+    font: 600 12px/1.35 var(--font-sans, system-ui, sans-serif);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  :global(.km-badges-off .km-badge:not(.is-sel)) {
+    display: none;
   }
   :global(.km-mk.is-selected) {
     cursor: default;
