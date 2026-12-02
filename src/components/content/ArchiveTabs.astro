@@ -5,6 +5,7 @@ const { current, categories = DEFAULT_LIBRARY_CATEGORIES } = Astro.props;
 const items = [
   { label: "전체", href: "/archive/", on: current === "all" },
   ...categories.map((c) => ({ label: c.label, href: catHref(c.key), on: c.key === current })),
+  { label: "장소", href: "/archive/places/", on: current === "places" },
 ];
 ---
 

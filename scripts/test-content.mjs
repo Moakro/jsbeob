@@ -421,6 +421,23 @@ try {
   check("카드(theme): 주석은 페이지마다 [1] 부터(각 자리에 fn-1)", partOf(pA).includes('id="fn-1"') && partOf(pB).includes('id="fn-1"') && partOf(pA).includes('data-note="1"'));
   const cPA = await call(`/api/content/card?kind=point&id=${pA}`);
   check("카드(point): 장소 자료가 연결된 장소는 그 장소 페이지 본문", (cPA.data.card?.body_html ?? "").includes(`장소본문 ${stamp}`) && cPA.data.card?.href === `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/`, JSON.stringify(cPA.data.card ?? cPA.data).slice(0, 200));
+  // 자료실 '장소' 탭(place-index, 2026-12-02) — 지도 테마 순서 묶음, 마커 색·아이콘(장소별 덮어쓰기 포함), 비공개는 관리자만
+  const plDraftR = await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "landmark", slug: `시험장소비공개-${stamp}`, name: `장소자료비공개 ${stamp}`, status: "draft", blocks: [] } });
+  const plD = idOf(plDraftR);
+  if (plD) made.places.push(plD);
+  const pidx = async (c) => (await call("/api/content/place-index", { c })).data.items ?? [];
+  let ix = await pidx(null);
+  const ixA = ix.find((x) => x.id === plA);
+  check("장소 탭: 공개 장소 자료 A — 주소·태그 색·아이콘·묶음(태그)", ixA?.href === `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/` && ixA.color === "#AA3344" && ixA.icon === "star" && ixA.group === tagId, JSON.stringify(ixA));
+  check("장소 탭: 비회원에게 비공개 장소 안 보임", !ix.some((x) => x.id === plD));
+  const ixAdm = (await pidx(c100)).find((x) => x.id === plD);
+  check("장소 탭: 관리자에게 비공개 장소 보임(status=draft, 묶음 없음 = 끝)", ixAdm?.status === "draft" && ixAdm.group === null, JSON.stringify(ixAdm));
+  const runs = ix.map((x) => x.group ?? "").filter((g, i, a) => i === 0 || g !== a[i - 1]);
+  check("장소 탭: 한 장소 한 번, 묶음은 이어서(같은 태그가 떨어져 나오지 않음), 태그 없는 장소는 끝", new Set(ix.map((x) => x.id)).size === ix.length && new Set(runs).size === runs.length && (!runs.includes("") || runs.at(-1) === ""), JSON.stringify(runs));
+  d1(`UPDATE map_points SET icon='home' WHERE id=${q(pA)}`);
+  ix = await pidx(null);
+  check("장소 탭: 지도 장소 아이콘 덮어쓰기(map_points.icon)를 따름, 색은 태그 색", ix.find((x) => x.id === plA)?.icon === "home" && ix.find((x) => x.id === plA)?.color === "#AA3344");
+  d1(`UPDATE map_points SET icon=NULL WHERE id=${q(pA)}`);
   // 아래 '태그 숨김' 시험을 위해 연결을 되돌린다(연결된 장소 자료·자료 속 지도 블록이 있으면 태그 없이도 지도에 보인다)
   await call(`/api/admin/content/articles/${arB}`, { c: c100, method: "DELETE" });
   await call(`/api/admin/points/${pA}`, { c: c100, method: "PUT", json: { ...ptAItem, kind: "sacred", lat: 35.7, lng: 127.0, status: "published", place_id: null, tags: [tagId] } });
