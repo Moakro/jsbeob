@@ -11,7 +11,8 @@
 //     테마 묶음 카드(kind=theme: 테마 소개 + 장소 페이지들을 테마 순서대로, 테마 연결 덮어쓰기(이름·페이지) > 연결된 장소 자료, 주석 번호는 페이지마다),
 //     테마 연결 덮어쓰기(tag_links.label·ref_kind/ref_id)의 map-points names·pages 와 태그 저장 때 유지,
 //     테마 틀(자료실 장소 탭 아래 소개·장소 화면 — 시험 테마 두 개가 같은 틀, 옆 목록 = 테마 장소 번호 줄, 제목 앞 테마 칩, 기타 자료 목록 제외, 예전 주소 넘김),
-//     장소 단독 페이지 옆 목록(테마 칩 줄 + 장소 최근 등록순)·자료실 전체 탭 장소 상자 위치·테마 줄 규칙
+//     장소 단독 페이지 옆 목록(테마 칩 줄 + 장소 최근 등록순)·자료실 전체 탭 장소 상자 위치·테마 줄 규칙,
+//     지도 테마 지도 블록(map + tag: 테마 장소 번호 마커·/map/?tag= 링크)·문단 속 사이트 링크([문구](/경로))
 //  5) 비회원 페이지 캐시: 쓰기 요청 뒤 콘텐츠 버전을 올리는 규칙(src/lib/page-cache.ts changesContent·isCacheable)
 //     — astro dev 에서는 페이지 캐시가 꺼져 있어 실제 HIT/MISS 는 여기서 보지 않는다(jsbeob-local-prod-verify 로 확인)
 // 로컬 D1 에 시험 계정(local-dev-l20·l60·admin)을 만들고, 시험으로 만든 글·일정·책·지도 장소·태그는 끝에 지운다.
@@ -583,6 +584,40 @@ try {
   check("카드(post) 주소도 테마 주소", (await call(`/api/content/card?kind=post&id=${pEtc}`)).data.card?.href === `/archive/places/${encodeURIComponent(`시험테마2-${stamp}`)}/`);
   await call(`/api/admin/tags/${idOf(tg3)}`, { c: c100, method: "DELETE" });
   d1(`UPDATE tag_links SET ref_kind=NULL, ref_id=NULL WHERE ${ovB}`);
+  // 지도 테마 지도 블록(map + tag, 2026-12-02) — 테마 장소 전부(공개만, 테마 순서·이름 덮어쓰기) 번호 마커 + '지도에서 보기 →'(/map/?tag=)
+  // 문단 속 사이트 링크 [문구](/경로) — 사이트 안 경로만 링크, 검색용 글자(body_md)는 문구만
+  const tagSlug = `시험테마-${stamp}`;
+  const tmBlocks = (tag, extra = []) => [
+    txt("txt_tm", `순례 [가 곳](/archive/places/${tagSlug}/${pA}/) → [밖](https://example.com/) → [나 곳](//evil.example/)[1]`),
+    { id: "map_tm", type: "map", tag },
+    txt("txt_tn", "[1] 주석"),
+    ...extra,
+  ];
+  const tmSave = (blocks) => call(`/api/posts/${pEtc}`, { c: c100, method: "PATCH", json: { title: `시험테마글2 ${stamp}`, category: "etc", blocks } });
+  d1(`UPDATE tag_links SET label=${q(`시험본부자리 ${stamp}`)} WHERE ${ovB}`);
+  const tmS = await tmSave(tmBlocks(tagId));
+  const tmGet = async () => (await call(`/api/posts/${pEtc}?count=0`, { c: c100 })).data.post ?? {};
+  let tmP = await tmGet();
+  const tmHtml = tmP.body_html ?? "";
+  const tmFig = tmHtml.slice(tmHtml.indexOf('id="b-map_tm"'), tmHtml.indexOf("</figure>", tmHtml.indexOf('id="b-map_tm"')));
+  const tmPts = (() => {
+    try {
+      return JSON.parse((tmFig.match(/data-points="([^"]*)"/)?.[1] ?? "[]").replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+    } catch {
+      return [];
+    }
+  })();
+  check("지도 테마 블록 저장 → 200, 블록 = {type:map, tag}", tmS.status === 200 && (tmP.blocks ?? []).some((b) => b.id === "map_tm" && b.tag === tagId && !b.point && b.view_kind === "지도 테마"), JSON.stringify(tmS.data).slice(0, 200));
+  check("지도 테마 블록: 테마 장소 = 테마 순서(B → A), 비공개 C 빠짐, 번호 1·2, 테마 안 이름 덮어쓰기, 좌표·태그 색", JSON.stringify(tmPts.map((x) => [x.n, x.name])) === JSON.stringify([[1, `시험본부자리 ${stamp}`], [2, `시험장소A ${stamp}`]]) && tmPts.every((x) => x.lat === 35.7 && x.lng === 127 && x.color === "#AA3344"), JSON.stringify(tmPts));
+  check("지도 테마 블록: data-map-tag + 링크 '지도에서 보기 →' = /map/?tag=<태그 slug>, 장소 지도(data-map-point) 아님", tmFig.includes(`data-map-tag="${tagId}"`) && !tmFig.includes("data-map-point") && tmFig.includes(`href="/map/?tag=${encodeURIComponent(tagSlug)}"`) && tmFig.includes("지도에서 보기 →"), tmFig.slice(0, 300));
+  const tmTxt = tmHtml.slice(tmHtml.indexOf('id="b-txt_tm"'), tmHtml.indexOf("</section>", tmHtml.indexOf('id="b-txt_tm"')));
+  check("문단 속 사이트 링크: [문구](/경로) → <a href>, 바깥 주소·// 주소는 글자 그대로, 주석 [1] 은 그대로", tmTxt.includes(`<a href="/archive/places/${tagSlug}/${pA}/">가 곳</a>`) && tmTxt.includes("[밖](https://example.com/)") && tmTxt.includes("[나 곳](//evil.example/)") && tmTxt.includes('data-note="1"'), tmTxt);
+  check("검색용 글자(body_md): 링크 표기는 문구만, 지도 테마 블록은 테마 이름", (tmP.body_md ?? "").includes("순례 가 곳 → [밖]") && !(tmP.body_md ?? "").includes(`(/archive/places/`) && (tmP.body_md ?? "").includes(`시험테마 ${stamp}`), tmP.body_md);
+  check("지도 테마 블록: 없는 태그 → 400", (await tmSave(tmBlocks("tag-no-such"))).status === 400);
+  check("지도 테마 블록: 지도에 안 보이는 태그 → 400", (await tmSave(tmBlocks(idOf(tg2)))).status === 400);
+  await tmSave(tmBlocks(tagId, [{ id: "map_tp", type: "map", point: pA, tag: tagId }]));
+  check("지도 블록에 장소·테마 둘 다 → 장소 지도(point)만 남음", ((await tmGet()).blocks ?? []).some((b) => b.id === "map_tp" && b.point === pA && !b.tag));
+  await tmSave(tmBlocks(tagId)); // 장소 지도 블록을 빼 둔다(자료 속 지도 블록이 있으면 태그 없이도 지도에 보여 아래 '태그 숨김' 시험이 달라진다)
   // 자료실 '장소' 탭(place-index, 2026-12-02) — 법종교 밖 장소만(연결된 지도 장소 kind sacred·general), 지도 테마 순서 묶음, 마커 색·아이콘(장소별 덮어쓰기 포함), 비공개는 관리자만
   const plDraftR = await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "landmark", slug: `시험장소비공개-${stamp}`, name: `장소자료비공개 ${stamp}`, status: "draft", blocks: [] } });
   const plD = idOf(plDraftR);
@@ -618,6 +653,8 @@ try {
   await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ status: "hidden", points: [pA, pB] }) });
   m = await mp();
   check("태그 숨김 → tags 에서 빠지고 A·B 도 안 보임", !(m.tags ?? []).some((t) => t.id === tagId) && !(m.points ?? []).some((p) => p.id === pA || p.id === pB));
+  tmP = await tmGet();
+  check("태그 숨김 → 지도 테마 블록은 '공개되지 않은 지도 테마' 표시(장소 정보 없음)", (tmP.body_html ?? "").includes('blk-map is-missing" id="b-map_tm"') && !(tmP.body_html ?? "").includes("data-map-tag"), (tmP.body_html ?? "").slice(0, 300));
 
   // ════════════════════════════════════════════════════════════
   section("5. 비회원 페이지 캐시 — 쓰기 뒤 콘텐츠 버전 올림 규칙");

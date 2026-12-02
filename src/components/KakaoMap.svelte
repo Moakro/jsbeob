@@ -1733,25 +1733,7 @@
     font-weight: 600;
     white-space: nowrap;
   }
-  :global(.km-mk) {
-    position: relative;
-    width: 30px;
-    height: 30px;
-    transform: translate(-50%, -50%);
-    cursor: pointer;
-  }
-  :global(.km-pin) {
-    position: absolute;
-    inset: 0;
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 2px solid #fff;
-    border-radius: 50%;
-    color: #fff;
-    box-shadow: 0 2px 8px #00000080;
-  }
+  /* 마커 기본(.km-mk·.km-pin·.km-num) — 본문 지도 테마 블록과 같이 쓰므로 global.css (2026-12-02) */
   :global(.km-mk.is-dot) {
     pointer-events: none;
   }
@@ -1807,20 +1789,6 @@
     transform: translate(-50%, -50%);
     color: #fff;
     line-height: 0;
-  }
-  :global(.km-num) {
-    font: 700 13px/1 var(--font-sans, system-ui, sans-serif);
-    font-style: normal;
-    letter-spacing: -0.02em;
-  }
-  :global(.km-mk.is-num .km-pin) {
-    box-shadow:
-      0 2px 8px #00000080,
-      0 0 0 2px #0000002e;
-  }
-  :global(.km-mk.is-doc .km-pin) {
-    border-color: #4a4038;
-    color: #4a4038;
   }
   :global(.km-mk.is-doc .km-dot) {
     border-color: #4a4038;

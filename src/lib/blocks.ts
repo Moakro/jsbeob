@@ -399,6 +399,8 @@ export interface EditBlock {
   view_kind: string | null;
   view_href: string | null;
   point: string | null;
+  /** 지도 블록: 지도 테마(태그 id) — 그 테마의 지도 장소 전부를 테마 번호 마커로 (2026-12-02). point 와 둘 중 하나 */
+  tag: string | null;
   view_point: any;
   /** 일정 블록: YYYY-MM-DD */
   start: string;
@@ -430,6 +432,7 @@ export function emptyBlock(type: BlockType): EditBlock {
     view_kind: null,
     view_href: null,
     point: null,
+    tag: null,
     view_point: null,
     start: "",
     end: "",
@@ -460,6 +463,7 @@ export function fromApi(blocks: any[] | null | undefined): EditBlock[] {
     view_kind: b.view_kind ?? null,
     view_href: b.view_href ?? null,
     point: b.point ?? null,
+    tag: b.tag ?? null,
     view_point: b.view_point ?? null,
     start: b.start ?? "",
     end: b.end ?? "",
@@ -498,6 +502,7 @@ export function toApi(blocks: EditBlock[]) {
       out.push({ ...base, ref: b.ref, block: b.block, caption: b.caption });
     } else if (b.type === "map") {
       if (b.point) out.push({ ...base, point: b.point, caption: b.caption });
+      else if (b.tag) out.push({ ...base, tag: b.tag, caption: b.caption });
       else if (b.caption.trim()) out.push({ ...base, caption: b.caption });
     } else if (b.type === "link") {
       if (b.ref) out.push({ ...base, ref: b.ref });
