@@ -42,6 +42,9 @@
     members: string[];
     sepBefore?: boolean;
     themePost?: string | null;
+    /** 이 테마 안에서만 쓰는 장소 이름·페이지(장소 id → 값, 덮어쓴 장소만) (2026-12-02) */
+    names?: Record<string, string>;
+    pages?: Record<string, { kind: string; id: string }>;
   };
 
   let {
@@ -244,10 +247,12 @@
   function paintMarkers() {
     const members = membersOf(activeCat);
     const order = new Map(members.map((id, i) => [id, i + 1]));
-    // 장소명 배지(2026-12-02): 테마가 켜지면 테마 장소마다, 아니면 고른 장소 하나만(본문 지도 묶음 제외)
+    const names = themeOn() ? (categories.find((c) => c.key === activeCat)?.names ?? {}) : {};
+    // 장소명 배지(2026-12-02): 테마가 켜지면 테마 장소마다(겹쳐도 모두), 아니면 고른 장소 하나만(본문 지도 묶음 제외).
+    // 테마 안에서는 그 테마의 이름 덮어쓰기를 따른다
     const badgeOf = (k: string, name: string, sel: boolean) =>
       !isBundle && mode === "display" && (sel || (themeOn() && order.has(k)))
-        ? `<span class="km-badge${sel ? " is-sel" : ""}">${escapeHtml(name)}</span>`
+        ? `<span class="km-badge${sel ? " is-sel" : ""}">${escapeHtml(names[k] ?? name)}</span>`
         : "";
     for (const m of markers) {
       const st = styleOf(m.place);
@@ -275,35 +280,10 @@
     bounceId = null;
   }
 
-  /** 테마 배지끼리 겹치면(많이 축소) 배지를 숨기고 번호만 — 고른 장소 배지는 남긴다 */
-  function fitBadges() {
-    if (!container || !map) return;
-    container.classList.remove("km-badges-off"); // 숨긴 배지는 폭이 0 이므로 먼저 보이게 하고 잰다
-    const proj = map.getProjection();
-    const rs = markers
-      .map((m) => {
-        const b = m.el.querySelector<HTMLElement>(".km-badge");
-        if (!b) return null;
-        const p = proj.containerPointFromCoords(m.overlay.getPosition());
-        const w = b.offsetWidth;
-        return { l: p.x - w / 2, r: p.x + w / 2, t: p.y + b.offsetTop - 15, b: p.y + b.offsetTop - 15 + b.offsetHeight };
-      })
-      .filter((x): x is { l: number; r: number; t: number; b: number } => !!x);
-    let hit = false;
-    for (let i = 0; i < rs.length && !hit; i++)
-      for (let j = i + 1; j < rs.length; j++)
-        if (rs[i].l < rs[j].r && rs[j].l < rs[i].r && rs[i].t < rs[j].b && rs[j].t < rs[i].b) {
-          hit = true;
-          break;
-        }
-    container.classList.toggle("km-badges-off", hit);
-  }
-
   function repaint() {
     if (!useHtml) return;
     measureCrowd();
     paintMarkers();
-    fitBadges();
   }
 
   $effect(() => {
@@ -413,6 +393,8 @@
     repaint();
     const active = Math.max(0, ids.indexOf(first));
     const byId = new Map(places.map((p) => [keyOf(p), p]));
+    // 테마 안 이름·페이지 덮어쓰기(page: 이 테마에서 열 자료 — 서랍이 장소 카드 대신 이것을 띄움)
+    const cat = modal ? undefined : categories.find((c) => c.key === key);
     const send = () =>
       window.dispatchEvent(
         new CustomEvent("jb:drawer-bundle", {
@@ -422,7 +404,15 @@
             items: ids.map((id) => {
               const p = byId.get(id);
               const st = p ? styleOf(p) : null;
-              return { kind: drawerKind, id, name: p?.name ?? "", color: st?.color ?? "", icon: st?.icon ?? "" };
+              return {
+                kind: drawerKind,
+                id,
+                name: cat?.names?.[id] ?? p?.name ?? "",
+                alias: cat?.names?.[id] ?? null,
+                page: cat?.pages?.[id] ?? null,
+                color: st?.color ?? "",
+                icon: st?.icon ?? "",
+              };
             }),
             active,
             modal,
@@ -1780,9 +1770,6 @@
     font: 600 12px/1.35 var(--font-sans, system-ui, sans-serif);
     white-space: nowrap;
     pointer-events: none;
-  }
-  :global(.km-badges-off .km-badge:not(.is-sel)) {
-    display: none;
   }
   :global(.km-mk.is-selected) {
     cursor: default;

@@ -26,6 +26,8 @@ const categories = tags.map((t) => ({
   members: t.members,
   sepBefore: !!t.sep_before,
   themePost: t.theme_post ?? null,
+  names: t.names ?? {},
+  pages: t.pages ?? {},
 }));
 const wantTag = Astro.url.searchParams.get("tag");
 const initialCat = wantTag ? (tags.find((t) => t.slug === wantTag || t.id === wantTag)?.id ?? "") : "";
