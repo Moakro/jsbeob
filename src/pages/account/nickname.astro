@@ -1,11 +1,13 @@
 ---
 import Base from "../../layouts/Base.astro";
+import AccountTabs from "../../components/content/AccountTabs.astro";
 import NicknameForm from "../../components/NicknameForm.svelte";
 export const prerender = false;
 ---
 
 <Base title="정보 설정">
   <div class="wrap">
+    <AccountTabs current="nickname" />
     <h1>정보 설정</h1>
     <p class="sub">게시판에 글·댓글을 쓰려면 닉네임이 필요합니다.</p>
     <NicknameForm client:load />
@@ -16,6 +18,9 @@ export const prerender = false;
   .wrap {
     max-width: 480px;
     margin-inline: auto;
+  }
+  :global(.subtabs) + h1 {
+    margin-top: 20px;
   }
   h1 {
     font-size: 1.8rem;

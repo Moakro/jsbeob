@@ -45,7 +45,10 @@
     }[]
   >([]);
   /** 지도 테마 안 화면의 목록 — 옆 목록과 같은 번호 줄(ThemeRows) (2026-12-02) */
-  let pageTheme = $state<{ current: string | null; points: { id: string; name: string; color: string; icon: string; href: string | null }[] } | null>(null);
+  let pageTheme = $state<{
+    current: string | null;
+    head?: { title: string; href: string; on: boolean; theme: { label: string; color: string } } | null;
+    points: { id: string; name: string; color: string; icon: string; href: string | null }[] } | null>(null);
   let pageListLabel = $state("목록");
   let narrow = $state(false);
   /** 페이지 목록 탭은 좁은 화면에서만(넓으면 옆에 목록이 있다) */
@@ -1103,6 +1106,17 @@
         {#if pageTheme}
           <!-- 지도 테마 안 화면: 옆 목록·지도 시트 첫 쪽과 같은 번호 줄 -->
           <div class="pl-theme" aria-label={pageListLabel}>
+            {#if pageTheme.head}
+              <!-- 번호 줄 위 테마 줄 — 옆 목록과 같은 줄(테마 칩 + 소개 글 제목) -->
+              <ul class="pl-head">
+                <li>
+                  <a href={pageTheme.head.href} data-direct="" aria-current={pageTheme.head.on ? "page" : undefined} class:on={pageTheme.head.on}>
+                    <ThemeChip label={pageTheme.head.theme.label} color={pageTheme.head.theme.color} />
+                    <span class="t">{pageTheme.head.title}</span>
+                  </a>
+                </li>
+              </ul>
+            {/if}
             <ThemeRows points={pageTheme.points} current={pageTheme.current} direct />
           </div>
         {:else}
@@ -1332,6 +1346,9 @@
     min-height: 46px;
     padding: 0 12px;
     color: var(--color-ink);
+  }
+  .pl-head {
+    border-bottom: 1px solid var(--color-rule);
   }
   .pl-theme :global(.th-rows) {
     margin: 0;

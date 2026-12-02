@@ -2,6 +2,7 @@
 import Base from "../../../../layouts/Base.astro";
 import { BOARDS, postHref } from "../../../../lib/api";
 import PostEditor from "../../../../components/board/PostEditor.svelte";
+import CommunityTabs from "../../../../components/community/CommunityTabs.astro";
 import { getBoardConfig } from "../../../../lib/content";
 export const prerender = false;
 const { board, id } = Astro.params;
@@ -12,9 +13,12 @@ if (!cfg) return Astro.redirect("/community/");
 // SNS(피드) 게시판은 피드에서 고친다
 if (cfg.view === "feed") return Astro.redirect(postHref(board, id));
 const meta = { label: cfg.label as string };
+// 그 게시판이 속한 도생광장 탭 줄을 위에 — 자료실 글쓰기가 자료실 탭 줄을 두는 것과 같게 (2026-12-02)
+const tabKey = board === "news" || board === "help" ? board : null;
 ---
 
 <Base title={`${meta.label} 글 수정`} tight>
+  {tabKey && <CommunityTabs current={tabKey} />}
   <div class="board-wrap">
     <PostEditor client:load board={board} postId={id} />
   </div>

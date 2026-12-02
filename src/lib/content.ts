@@ -187,6 +187,9 @@ export async function getPostMeta(request: Request, id: string) {
     description: ogDescription(p),
     image: img ?? (yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : null),
     author: p.author?.display_name ?? null,
+    // 글이 실제로 속한 게시판 — 다른 게시판 주소로 들어온 글을 제 주소로 보낸다 (2026-12-02)
+    board: (p.board as string) ?? null,
+    category: (p.category as string | null) ?? null,
   };
 }
 

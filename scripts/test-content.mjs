@@ -486,17 +486,19 @@ try {
     check(`${label}: theme-points = 테마 순서, 비공개 빠짐`, JSON.stringify(tp.map((p) => p.id)) === JSON.stringify(order), JSON.stringify(tp.map((p) => p.id)));
     check(`${label}: 장소 페이지 = A 연결 장소 자료, B ${bPage ? "덮어쓴 소개 글" : "없음"}`, tp.find((p) => p.id === pA)?.href?.startsWith("/archive/places/") && tp.find((p) => p.id === pB)?.href === (bPage ? `/about/${encodeURIComponent(`시험본부-${stamp}`)}/` : null));
     const intro = await site(href);
-    // 2026-12-02 오너 결정: 테마 안 옆 목록 = 그 테마 장소만(지도 시트 첫 쪽과 같은 번호 줄 ThemeRows), 테마 소개 줄 없음. 제목 앞 지도 테마 칩(ThemeChip)
+    // 2026-12-02 오너 결정: 테마 안 옆 목록 = 맨 위 테마 줄(지도 테마 칩 + 소개 글 제목, 누르면 소개 화면) + 그 테마 장소 번호 줄(ThemeRows). 제목 앞 지도 테마 칩(ThemeChip)
     const sideOf = (h) => h.slice(h.indexOf("data-page-list"), h.indexOf("</aside>", h.indexOf("data-page-list")));
     const chipOf = (h) => (h.match(/class="th-chip is-btn[^"]*" href="([^"]*)"[^>]*>(?:<!--[^>]*-->)?<span class="dot[^"]*"[^>]*><\/span>(?:<!--[^>]*-->)?([^<]*)</) ?? []).slice(1);
-    const themeSide = (h) => sideOf(h).includes("data-theme-points") && sideOf(h).includes("th-rows") && !sideOf(h).includes(`data-title="${th?.post?.title}"`);
+    const themeSide = (h) =>
+      sideOf(h).includes("data-theme-points") && sideOf(h).includes("th-rows") &&
+      new RegExp(`href="${href}"[^>]*data-title="${th?.post?.title}"[^>]*data-theme-label="${th?.name}"`).test(sideOf(h));
     check(
-      `${label}: 소개 화면 200 · 장소 탭 켜짐 · 옆 목록 = 테마 장소 번호 줄만(소개 줄 없음, 강조 없음) · 제목 앞 테마 칩(글 화면 props)`,
-      intro.status === 200 && /class="[^"]*\bon\b[^"]*"[^>]*href="\/archive\/places\/"|href="\/archive\/places\/"[^>]*aria-current="page"/.test(intro.html) && themeSide(intro.html) && !sideOf(intro.html).includes('aria-current="page"') && intro.html.includes(`data-title="시험장소A ${stamp}"`) && intro.html.includes(`href="${href}${pA}/"`) && intro.html.includes("themeChip"),
+      `${label}: 소개 화면 200 · 장소 탭 켜짐 · 옆 목록 = 테마 줄(지도 테마 칩 + 소개 글 제목, 지금 줄) + 테마 장소 번호 줄 · 제목 앞 테마 칩(글 화면 props)`,
+      intro.status === 200 && /class="[^"]*\bon\b[^"]*"[^>]*href="\/archive\/places\/"|href="\/archive\/places\/"[^>]*aria-current="page"/.test(intro.html) && themeSide(intro.html) && cur(sideOf(intro.html)) === th?.post?.title && intro.html.includes(`data-title="시험장소A ${stamp}"`) && intro.html.includes(`href="${href}${pA}/"`) && intro.html.includes("themeChip"),
       `${intro.status} side=${themeSide(intro.html)}`,
     );
     const a = await site(`${href}${pA}/`);
-    check(`${label}: 장소 화면 A = 장소 자료 본문 · 제목 '장소 — 소개 글' · 옆 목록(번호 줄)·번호 목록에서 A 강조`, a.status === 200 && a.html.includes(`장소본문 ${stamp}`) && a.html.includes(`<title>시험장소A ${stamp} — ${th?.post?.title}`) && cur(a.html) === `시험장소A ${stamp}` && themeSide(a.html) && /class="[^"]*\bon\b[^"]*"[^>]*aria-current="page"[^>]*>[^]*?시험장소A/.test(a.html.slice(a.html.indexOf("th-rows"))), `${a.status} cur=${cur(a.html)}`);
+    check(`${label}: 장소 화면 A = 장소 자료 본문 · 제목 '장소 — 소개 글' · 옆 목록(번호 줄)·번호 목록에서 A 강조`, a.status === 200 && a.html.includes(`장소본문 ${stamp}`) && a.html.includes(`<title>시험장소A ${stamp} — ${th?.post?.title}`) && cur(a.html) === `시험장소A ${stamp}` && themeSide(a.html) && /<a [^>]*(?:class="[^"]*\bon\b[^"]*"[^>]*aria-current="page"|aria-current="page"[^>]*class="[^"]*\bon\b[^"]*")[^>]*>[^<]*<span[^]*?시험장소A/.test(sideOf(a.html)), `${a.status} cur=${cur(a.html)}`);
     const [chipHref, chipLabel] = chipOf(a.html);
     check(`${label}: 장소 화면 제목 앞 테마 칩 = 지도 테마 이름(태그)·누르면 테마 소개`, chipHref === href && chipLabel === th?.name, `${chipHref} ${chipLabel}`);
     const b = await site(`${href}${pB}/`);

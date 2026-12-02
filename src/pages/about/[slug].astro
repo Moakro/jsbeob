@@ -36,8 +36,13 @@ const toSide = (a, group) => ({
 const side = aboutBlocks(aboutCats(all)).flatMap((bl) =>
   bl.type === "guide" ? bl.items.map((a) => toSide(a, GUIDE_LABEL)) : bl.cat.items.map((a) => toSide(a, bl.cat.label)),
 );
-if (!side.some((s) => s.on))
-  side.unshift({ key: entry.slug, title, hanja: title_hanja, href: href(entry.slug), on: true, draft: status === "draft", group: undefined });
+// 목록에서 뺀 글(조직표 등)은 '교단 안내' 묶음 끝에 넣어 계산한다 — 막대 위치가 '교단 안내 n/m' 으로 맞게 (2026-12-02)
+if (!side.some((s) => s.on)) {
+  const me = { key: entry.slug, title, hanja: title_hanja, href: href(entry.slug), on: true, draft: status === "draft", group: GUIDE_LABEL };
+  const lastGuide = side.findLastIndex((s) => s.group === GUIDE_LABEL);
+  if (lastGuide >= 0) side.splice(lastGuide + 1, 0, me);
+  else side.unshift(me);
+}
 const split = side.length > 1;
 // 이전·다음 글은 지금처럼 같은 분류 안에서만
 const sameKind = all.filter((a) => a.kind === entry.kind);

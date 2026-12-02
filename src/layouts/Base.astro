@@ -124,7 +124,7 @@ const FONT_CSS =
           ))}
         </nav>
         <div class="auth-slot">
-          <AuthLink client:load />
+          <AuthLink client:load active={active === "account" || active === "admin"} />
         </div>
         <button
           id="navToggle"

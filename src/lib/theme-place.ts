@@ -46,7 +46,9 @@ export const themeChipOf = (theme: Theme) => ({ label: theme.name, color: theme.
 
 /**
  * 테마 틀 데이터 — 이전·다음(소개 → 장소들 순서), 번호 목록 points(옆 목록·모바일 목록 시트·본문 아래 — 모두 ThemeRows,
- * 번호 = 지도 마커 번호. 테마 소개 줄은 옆 목록에 없다, 2026-12-02 오너 결정), 제목 앞 테마 칩.
+ * 번호 = 지도 마커 번호), 제목 앞 테마 칩.
+ * head: 옆 목록·모바일 목록 시트 맨 위 테마 줄(지도 테마 칩 + 소개 글 제목, 누르면 소개 화면, 소개 화면이면 지금 줄) —
+ *   장소 탭·장소 단독 옆 목록의 테마 줄과 같은 모양 (2026-12-02 오너 추가 결정).
  * pointId 가 없으면 소개 화면. 장소 줄 링크는 테마 안 장소 화면으로(그릴 수 없는 종류는 단독 페이지 그대로).
  */
 export async function themeFrame(request: Request, theme: Theme, pointId: string | null = null) {
@@ -63,5 +65,6 @@ export async function themeFrame(request: Request, theme: Theme, pointId: string
   const prev: Nav = at > 0 ? { href: seq[at - 1].href, label: seq[at - 1].title } : null;
   const next: Nav = at >= 0 && at < seq.length - 1 ? { href: seq[at + 1].href, label: seq[at + 1].title } : null;
   const point = pointId ? (points.find((p) => p.id === pointId) ?? null) : null;
-  return { prev, next, points, point, chip: themeChipOf(theme) };
+  const head = { title: theme.post.title, href: theme.href, on: !pointId, theme: { label: theme.name, color: theme.color } };
+  return { prev, next, points, point, head, chip: themeChipOf(theme) };
 }
