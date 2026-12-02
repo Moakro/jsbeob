@@ -7,13 +7,14 @@ import ContentGallery from "./ContentGallery.astro";
 import LeadImage from "./LeadImage.astro";
 import PageTitle from "./PageTitle.astro";
 import Prose from "./Prose.astro";
-const { entry, editHref, branches = [] } = Astro.props;
+// theme: 테마 안 장소 화면에서 제목 앞 지도 테마 칩(PageTitle)
+const { entry, editHref, branches = [], theme = null } = Astro.props;
 const { title, title_hanja, summary, hero, gallery = [], body_html = "" } = entry;
 ---
 
 <!-- doc-<kind>: 종류별 모양을 따로 줄 때 쓴다 (예: doc-directions 찾아오시는 길, 2026-11-13) -->
 <article class:list={["doc", `doc-${entry.kind}`]}>
-  <PageTitle title={title} hanja={title_hanja} note={entry.meta?.title_note ?? null}><AdminEditLink href={editHref} inline /></PageTitle>{" "}
+  <PageTitle title={title} hanja={title_hanja} note={entry.meta?.title_note ?? null} theme={theme}><AdminEditLink href={editHref} inline /></PageTitle>{" "}
   {summary && <p class="summary">{summary}</p>} <LeadImage image={hero} alt={title} />{" "}
   {branches.length > 0 && <BranchList items={branches} />}
   <Prose html={body_html} /> <ContentGallery items={gallery} fallbackAlt={title} />

@@ -1,7 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import { catHref, listArticles, listLibraryCategories, listPlaceIndex, listThemes } from "../../lib/content";
-import { articleRows, placeRow, postRows, themeRow } from "../../lib/library-rows";
+import { articleRows, placeRecentGroups, postRows } from "../../lib/library-rows";
 import AdminEditLink from "../../components/content/AdminEditLink.astro";
 import ArchiveFeatured from "../../components/content/ArchiveFeatured.astro";
 import ArchiveTabs from "../../components/content/ArchiveTabs.astro";
@@ -38,14 +38,9 @@ const isSide = (s) => s.cat.place === "side";
 const mains = sections.filter((s) => !isSide(s) && (s.rows.length > 0 || s.series.length > 0));
 const sides = sections.filter(isSide);
 const featured = sections.flatMap((s) => s.featured);
-// 장소 상자 (2026-12-02 오너 결정) — '장소' 탭과 같은 규칙: 맨 위 지도 테마, 그 아래 장소 최근 등록순 최대 10개. 개수는 테마 + 전체 장소 수
-const placeRecent = [
-  ...themes.map(themeRow),
-  ...[...placeItems]
-    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
-    .slice(0, PLACE_RECENT)
-    .map(placeRow),
-];
+// 장소 상자 (2026-12-02 오너 결정) — 오른쪽 열 '기타 자료' 위. 장소 옆 목록과 같은 규칙(placeRecentGroups): 맨 위 지도 테마(제목 앞 지도 테마 칩),
+// 그 아래 장소 최근 등록순 최대 10개. 개수는 테마 + 전체 장소 수
+const placeRecent = placeRecentGroups(themes, placeItems, PLACE_RECENT).flatMap((g) => g.rows);
 ---
 
 <Base title="자료실" description="증산법종교 경전·도서·주문과 자료" tight>
@@ -71,23 +66,23 @@ const placeRecent = [
           )}{" "}
         </section>
       ))}{" "}
-      {placeRecent.length > 0 && (
-        <section class="lib-sec" aria-labelledby="sec-places">
-          <h2 id="sec-places">
-            {" "}
-            <a href="/archive/places/">장소</a> <span class="n">{themes.length + placeItems.length}</span>{" "}
-            <a class="more" href="/archive/places/">
-              전체 보기 ›
-            </a>{" "}
-          </h2>{" "}
-          <LibPager rows={placeRecent} size={PAGE_SIZE} label="장소" />
-        </section>
-      )}{" "}
       {mains.length === 0 && placeRecent.length === 0 && <p class="none">아직 올라온 자료가 없습니다.</p>}
     </div>
-    {(sides.length > 0 || featured.length > 0) && (
+    {(placeRecent.length > 0 || sides.length > 0 || featured.length > 0) && (
       <div class="lib-side">
         {" "}
+        {placeRecent.length > 0 && (
+          <section class="lib-sec" aria-labelledby="sec-places">
+            <h2 id="sec-places">
+              {" "}
+              <a href="/archive/places/">장소</a> <span class="n">{themes.length + placeItems.length}</span>{" "}
+              <a class="more" href="/archive/places/">
+                전체 보기 ›
+              </a>{" "}
+            </h2>{" "}
+            <LibPager rows={placeRecent} size={PAGE_SIZE} label="장소" />
+          </section>
+        )}{" "}
         {sides.map((s) => (
           <section class="lib-sec lib-guide" aria-labelledby={`sec-${s.cat.key}`}>
             {" "}
@@ -160,6 +155,10 @@ const placeRecent = [
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     align-content: start;
+  }
+  /* 오른쪽 열 상자 사이는 grid gap 하나만(장소 상자 + 기타 자료 — .lib-sec + .lib-sec 여백이 겹치지 않게) */
+  .lib-side > .lib-sec + .lib-sec {
+    margin-top: 0;
   }
   .lib-side :global(.feat-h) {
     display: block;

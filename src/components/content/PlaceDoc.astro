@@ -7,14 +7,15 @@ import LeadImage from "./LeadImage.astro";
 import PageTitle from "./PageTitle.astro";
 import PlaceLocation from "./PlaceLocation.astro";
 import Prose from "./Prose.astro";
-const { place, location = false } = Astro.props;
+// theme: 테마 안 장소 화면에서 제목 앞 지도 테마 칩(PageTitle) — 장소 단독 페이지에는 없음
+const { place, location = false, theme = null } = Astro.props;
 const { name, name_hanja, summary, built, hero, gallery = [], body_html = "", id } = place;
 const lead = hero ?? gallery[0] ?? null;
 const rest = hero ? gallery : gallery.slice(1);
 ---
 
 <article class="doc">
-  <PageTitle title={name} hanja={name_hanja} sub={built ? `건립 ${built}` : null}>
+  <PageTitle title={name} hanja={name_hanja} sub={built ? `건립 ${built}` : null} theme={theme}>
     <AdminEditLink href={`/admin/#place/${id}`} inline />
   </PageTitle>{" "}
   {summary && <p class="summary">{summary}</p>}{" "}

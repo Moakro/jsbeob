@@ -41,8 +41,12 @@ export const findTheme = async (request: Request, key: string) =>
 
 type Nav = { href: string; label: string } | null;
 
+/** 테마 화면 제목 앞 지도 테마 칩(ThemeChip) — 이름·색 = 지도 테마, 누르면 테마 소개 화면 (2026-12-02) */
+export const themeChipOf = (theme: Theme) => ({ label: theme.name, color: theme.color, href: theme.href });
+
 /**
- * 테마 틀 데이터 — 옆 목록(소개 + 장소들, 지금 화면 강조), 이전·다음(소개 → 장소들 순서), 본문 아래 번호 목록.
+ * 테마 틀 데이터 — 이전·다음(소개 → 장소들 순서), 번호 목록 points(옆 목록·모바일 목록 시트·본문 아래 — 모두 ThemeRows,
+ * 번호 = 지도 마커 번호. 테마 소개 줄은 옆 목록에 없다, 2026-12-02 오너 결정), 제목 앞 테마 칩.
  * pointId 가 없으면 소개 화면. 장소 줄 링크는 테마 안 장소 화면으로(그릴 수 없는 종류는 단독 페이지 그대로).
  */
 export async function themeFrame(request: Request, theme: Theme, pointId: string | null = null) {
@@ -59,5 +63,5 @@ export async function themeFrame(request: Request, theme: Theme, pointId: string
   const prev: Nav = at > 0 ? { href: seq[at - 1].href, label: seq[at - 1].title } : null;
   const next: Nav = at >= 0 && at < seq.length - 1 ? { href: seq[at + 1].href, label: seq[at + 1].title } : null;
   const point = pointId ? (points.find((p) => p.id === pointId) ?? null) : null;
-  return { side: seq, prev, next, points, point };
+  return { prev, next, points, point, chip: themeChipOf(theme) };
 }

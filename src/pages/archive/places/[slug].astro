@@ -1,9 +1,9 @@
 ---
 // 자료실 장소 화면 — 자료실 틀(ArchiveFrame: 탭 줄 '장소' 켜짐·옆 목록·모바일 목록 시트·‹ ›) 안에서 (2026-12-02).
-//  - 장소: 옆 목록 = 장소 탭 목록 그대로(맨 위 테마 → 구분선 → 장소), 지금 장소 강조
-//  - 지도 테마 소개(테마 키 = 태그 slug): 옆 목록 = 그 테마의 소개 + 장소들
-import { getPlace, listLibraryCategories } from "../../../lib/content";
-import { placeSideItems, placeTabGroups } from "../../../lib/library-rows";
+//  - 장소: 옆 목록·모바일 목록 시트 = 맨 위 테마(지도 테마 칩) → 구분선 → 장소 최근 등록순(번호 없음), 지금 장소 강조. 제목 앞 테마 칩 없음
+//  - 지도 테마 소개(테마 키 = 태그 slug): 옆 목록 = 그 테마 장소만(지도 시트 첫 쪽과 같은 번호 줄), 제목 앞 테마 칩 (2026-12-02)
+import { getPlace, listLibraryCategories, listPlaceIndex, listThemes } from "../../../lib/content";
+import { placeRecentGroups, placeSideItems } from "../../../lib/library-rows";
 import { findTheme, themeFrame } from "../../../lib/theme-place";
 import PostView from "../../../components/board/PostView.svelte";
 import ArchiveFrame from "../../../components/content/ArchiveFrame.astro";
@@ -27,10 +27,11 @@ let next = null;
 let frame = null;
 if (theme) {
   frame = await themeFrame(Astro.request, theme);
-  ({ side, prev, next } = frame);
+  ({ prev, next } = frame);
 } else {
   const href = `/archive/places/${encodeURIComponent(place.slug)}/`;
-  side = placeSideItems((await placeTabGroups(Astro.request)).groups, href);
+  const [themes, places] = await Promise.all([listThemes(Astro.request), listPlaceIndex(Astro.request)]);
+  side = placeSideItems(placeRecentGroups(themes, places), href);
   if (!side.some((s) => s.on)) side.unshift({ key: place.id, title: place.name, hanja: place.name_hanja, href, on: true });
   const at = side.findIndex((s) => s.on);
   prev = at > 0 ? { href: side[at - 1].href, label: side[at - 1].title } : null;
@@ -44,13 +45,13 @@ if (theme) {
       title={theme.post.title}
       current="places"
       categories={categories}
-      side={side}
+      themePoints={frame.points}
       sideLabel="장소 목록"
       prev={prev}
       next={next}
     >
       <div class="post-wrap">
-        <PostView client:load board={theme.post.board} id={theme.post.id} crumbs={false} themePoints={frame.points} />
+        <PostView client:load board={theme.post.board} id={theme.post.id} crumbs={false} themePoints={frame.points} themeChip={frame.chip} />
       </div>
     </ArchiveFrame>
   ) : (

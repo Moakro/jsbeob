@@ -419,6 +419,7 @@
             theme: !modal,
             post,
             label,
+            color: cat?.color ?? "",
             tag: key,
           },
         }),
