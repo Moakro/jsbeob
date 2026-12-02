@@ -32,6 +32,9 @@ const categories = tags.map((t) => ({
 const wantTag = Astro.url.searchParams.get("tag");
 const initialCat = wantTag ? (tags.find((t) => t.slug === wantTag || t.id === wantTag)?.id ?? "") : "";
 const searchPlaces = onMap.map((p) => ({ ...p }));
+// ?point=<지도 장소 id> — 그 장소 마커를 고른 채로 연다(장소 페이지 '지도에서 보기', 2026-12-02)
+const wantPoint = Astro.url.searchParams.get("point") ?? "";
+const initialPoint = onMap.some((p) => p.id === wantPoint) ? wantPoint : "";
 ---
 
 <Base
@@ -61,6 +64,7 @@ const searchPlaces = onMap.map((p) => ({ ...p }));
         categories={categories}
         htmlMarkers
         initialCat={initialCat}
+        initialPoint={initialPoint}
         homeLabel={MAP_HOME.label}
         searchPlaceholder="지도 검색"
         searchPlaces={searchPlaces}

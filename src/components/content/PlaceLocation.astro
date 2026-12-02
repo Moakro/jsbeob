@@ -3,9 +3,8 @@ import KakaoMap from "../KakaoMap.svelte";
 const { place, hrefPrefix = "" } = Astro.props;
 const hasCoord = typeof place.lat === "number" && typeof place.lng === "number";
 const hasKey = Boolean(import.meta.env.PUBLIC_KAKAO_JS_KEY);
-const kakaoLink = hasCoord
-  ? `https://map.kakao.com/link/map/${encodeURIComponent(place.name)},${place.lat},${place.lng}`
-  : null;
+// 사이트 지도(/map)의 그 장소(마커 선택) — 연결된 지도 장소가 사이트 지도에 있을 때만(point_id), 없으면 링크 없음 (2026-12-02)
+const mapLink = hasCoord && place.point_id ? `/map/?point=${encodeURIComponent(place.point_id)}` : null;
 ---
 
 <section class="map-area">
@@ -17,16 +16,16 @@ const kakaoLink = hasCoord
           client:only="svelte"
           mode="display"
           height="360px"
+          mapType="hybrid"
           hrefPrefix={hrefPrefix}
           places={[{ slug: place.slug, name: place.name, coord: [place.lat, place.lng] }]}
         />
       )}
-      <p class="map-links">
-        {" "}
-        <a href={kakaoLink} target="_blank" rel="noopener">
-          카카오맵에서 보기 →
-        </a>{" "}
-      </p>{" "}
+      {mapLink && (
+        <p class="map-links">
+          <a href={mapLink}>지도에서 보기 →</a>
+        </p>
+      )}
     </Fragment>
   ) : (
     <p class="map-note">위치 정보가 준비되면 지도가 표시됩니다.</p>

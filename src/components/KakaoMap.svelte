@@ -63,6 +63,7 @@
     bundle = [],
     bundleActive = "",
     initialCat = "",
+    initialPoint = "",
     searchPlaceholder = "",
     searchPlaces = [],
     aiButton = false,
@@ -88,6 +89,8 @@
     bundle?: string[];
     bundleActive?: string;
     initialCat?: string;
+    /** 처음부터 고른 장소(지도 장소 id, /map/?point=) — 그 마커를 가운데에 두고 서랍을 연다 (2026-12-02) */
+    initialPoint?: string;
     searchPlaceholder?: string;
     searchPlaces?: DisplayPlace[];
     aiButton?: boolean;
@@ -887,6 +890,13 @@
             categories.find((c) => c.key === initialCat)?.themePost ?? null,
             categories.find((c) => c.key === initialCat)?.label ?? "",
           );
+        return;
+      }
+      // 처음부터 고른 장소(?point=) — 마커 클릭과 같은 선택
+      const startAt = initialPoint && !isBundle ? markers.find((m) => keyOf(m.place) === initialPoint)?.place : null;
+      if (startAt?.coord) {
+        map.setCenter(new kakao.maps.LatLng(startAt.coord[0], startAt.coord[1]));
+        selectPlace(startAt);
         return;
       }
       // 본문 지도 묶음

@@ -347,6 +347,8 @@ function shapePlace(r, media, admin = false) {
     built: r.built,
     lat: showLoc ? r.lat : null,
     lng: showLoc ? r.lng : null,
+    /** 연결된 지도 장소 id(사이트 지도에 있을 때만) — 본문 '위치' 지도의 '지도에서 보기' 링크 */
+    point_id: showLoc ? r.point_id ?? null : null,
     location_hidden: r.location_hidden,
     geojson: showLoc && r.geojson ? safeJson(r.geojson) : null,
     branch_code: r.branch_code,
@@ -368,12 +370,14 @@ async function withPointCoords(env, rows, anyStatus = false) {
   if (!rows.length) return rows;
   const ph = rows.map(() => "?").join(",");
   const rs = await env.DB.prepare(
-    `SELECT place_id, lat, lng FROM map_points WHERE place_id IN (${ph})${anyStatus ? "" : " AND status='published'"}`
+    `SELECT id, status, place_id, lat, lng FROM map_points WHERE place_id IN (${ph})${anyStatus ? "" : " AND status='published'"}`
   ).bind(...rows.map((r) => r.id)).all();
   const byPlace = new Map((rs.results ?? []).map((p) => [p.place_id, p]));
   return rows.map((r) => {
     const p = byPlace.get(r.id);
-    return { ...r, lat: p?.lat ?? null, lng: p?.lng ?? null, location_hidden: 0 };
+    // point_id: 사이트 지도(/map)에 반드시 나오는 연결 지도 장소만 — 장소·지도 장소 둘 다 공개(publicListPoints 의 p.status='published' 조건) (2026-12-02)
+    const pointId = p && p.status === "published" && r.status === "published" ? p.id : null;
+    return { ...r, lat: p?.lat ?? null, lng: p?.lng ?? null, location_hidden: 0, point_id: pointId };
   });
 }
 async function publicListPlaces(req, env, ctx) {
