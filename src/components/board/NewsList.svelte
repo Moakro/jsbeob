@@ -1,8 +1,14 @@
+<script lang="ts" module>
+  export type NewsTab = "all" | "schedule" | "news";
+</script>
+
 <script lang="ts">
   import { LEVEL } from "../../data/levels";
+  import { ddayLabel } from "../../data/date-text";
   // 소식 목록(쪽 번호) — 공지(고정)·일정 표시. 고르면 onpick(id).
   // 복원(2026-11-01): 배포본 SSR(NewsRows 청크)·클라이언트(_astro/NewsList.*.js) 기준.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import SubTabs from "../content/SubTabs.svelte";
   import { api, boardBase, fmtPeriodFull, fmtPostDate, type MeUser, type PostSummary } from "../../lib/api";
   import { TURNSTILE_SITE_KEY } from "../../lib/turnstile";
 
@@ -12,14 +18,26 @@
     size = 10,
     showWrite = true,
     inquiry = false,
+    tab = "all",
+    ontab,
   }: {
     current?: string | null;
-    onpick: (id: string) => void;
+    /** kind: 고른 글의 탭(일정 글 → schedule, 나머지 → news) */
+    onpick: (id: string, kind: NewsTab) => void;
     size?: number;
     showWrite?: boolean;
     /** 목록 위 오른쪽 '문의하기' — 소식 글 보기(NewsModal)에서만 (2026-11-29) */
     inquiry?: boolean;
+    /** 알림 목록 탭 — null 이면 아직 정하지 않아 목록을 그리지 않는다(글을 읽고 그 글의 탭을 고를 때까지) (2026-12-02) */
+    tab?: NewsTab | null;
+    /** 있으면 목록 위에 탭 '전체 / 일정 / 소식'(알림 모달에서만) */
+    ontab?: (t: NewsTab) => void;
   } = $props();
+  const TABS: { value: NewsTab; label: string }[] = [
+    { value: "all", label: "전체" },
+    { value: "schedule", label: "일정" },
+    { value: "news", label: "소식" },
+  ];
 
   let rows = $state<PostSummary[]>([]);
   let page = $state(1);
@@ -28,23 +46,33 @@
   let error = $state<string | null>(null);
   let me = $state<MeUser | null>(null);
 
+  // 탭을 빨리 바꿀 때 늦게 온 앞 탭 응답이 덮어쓰지 않게
+  let seq = 0;
   async function load(p: number) {
+    const k = tab;
+    if (!k) return;
+    const my = ++seq;
     loading = true;
     error = null;
     try {
-      const r = await api.listPosts({ board: "news", page: p, limit: size, with_hidden: true });
+      const r = await api.listPosts({ board: "news", page: p, limit: size, with_hidden: true, kind: k === "all" ? undefined : k });
+      if (my !== seq) return;
       rows = r.posts;
       page = r.page ?? p;
       pages = r.pages ?? 1;
     } catch (e) {
-      error = e instanceof Error ? e.message : "불러오지 못했습니다";
+      if (my === seq) error = e instanceof Error ? e.message : "불러오지 못했습니다";
     } finally {
-      loading = false;
+      if (my === seq) loading = false;
     }
   }
 
+  // 탭이 정해지거나 바뀌면 첫 쪽부터 — 같은 탭이면 다시 읽지 않는다(목록에서 글을 골라도 쪽 그대로)
+  $effect(() => {
+    if (tab) untrack(() => load(1));
+  });
+
   onMount(() => {
-    load(1);
     api
       .me()
       .then((r) => (me = r.user))
@@ -67,10 +95,21 @@
 </script>
 
 <div class="nl">
-  {#if adminWrite || inquiry}
-    <div class="nl-tools">
-      {#if adminWrite}<a class="btn btn-ghost sm" class:lead={inquiry} href="/community/news/write/">＋ 소식 쓰기</a>{/if}
-      {#if inquiry}<a class="btn btn-ghost" href={inquiryHref}>문의하기</a>{/if}
+  {#if ontab || adminWrite || inquiry}
+    <div class="nl-top">
+      {#if ontab}
+        <SubTabs
+          label="알림 종류"
+          items={TABS.map((t) => ({ label: t.label, href: "#", value: t.value, on: t.value === tab }))}
+          onselect={(t) => t.value !== tab && ontab(t.value as NewsTab)}
+        />
+      {/if}
+      {#if adminWrite || inquiry}
+        <div class="nl-tools">
+          {#if adminWrite}<a class="btn btn-ghost sm" class:lead={inquiry} href="/community/news/write/">＋ 소식 쓰기</a>{/if}
+          {#if inquiry}<a class="btn btn-ghost" href={inquiryHref}>문의하기</a>{/if}
+        </div>
+      {/if}
     </div>
   {/if}
   {#if error}
@@ -84,10 +123,10 @@
           <button
             type="button"
             aria-current={n.id === current ? "true" : undefined}
-            onclick={() => onpick(n.id)}
+            onclick={() => onpick(n.id, n.period ? "schedule" : "news")}
           >
             {#if n.is_pinned}<span class="tag notice">공지</span>{/if}
-            {#if n.period}<span class="tag sched">일정</span>{/if}
+            {#if n.period}<span class="tag sched">{ddayLabel(n.period)}</span>{/if}
             {#if !n.is_pinned && !n.period}<span class="tag">소식</span>{/if}
             {#if n.is_hidden}<span class="hidden-tag">{n.is_pending ? "대기" : "숨겨짐"}</span>{/if}
             <span class="t">{n.title}</span>
@@ -129,12 +168,25 @@
 </div>
 
 <style>
-  .nl-tools {
+  /* 맨 위 줄: 탭(왼쪽) + 쓰기·문의 도구(오른쪽). 좁으면 도구가 아랫줄로 (2026-12-02) */
+  .nl-top {
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin-bottom: 6px;
+  }
+  /* 탭 줄의 모바일 바깥 여백(페이지 gutter 기준)은 모달 안에서는 쓰지 않는다 */
+  .nl-top :global(.subtabs) {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  .nl-tools {
+    display: flex;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
   }
   /* 글 보기 도구 줄: '＋ 소식 쓰기'는 왼쪽 끝, '문의하기'는 오른쪽 (2026-11-29) */
   .lead {

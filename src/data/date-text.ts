@@ -24,3 +24,29 @@ export function kstDateText(iso: string) {
   const k = new Date(new Date(s).getTime() + 9 * 3600e3);
   return ymdWeekday(k.toISOString());
 }
+
+/** 오늘 한국 날짜 "YYYY-MM-DD" */
+export function kstToday(now = Date.now()) {
+  return new Date(now + 9 * 3600e3).toISOString().slice(0, 10);
+}
+
+/** 제목 앞 일정 배지 글자 (2026-12-02 오너) — 한국 날짜 기준.
+ *  시작 전 'D-N', 시작일~끝나는 날 'D-DAY', 다 끝났으면 '일정'.
+ *  일정이 여러 개면 아직 끝나지 않은 가장 가까운 일정 기준(진행 중인 일정이 있으면 D-DAY). */
+export function ddayLabel(
+  p: { start: string; end?: string | null; ranges?: { start: string; end?: string | null }[] },
+  today = kstToday(),
+) {
+  const rs = p.ranges?.length ? p.ranges : [p];
+  let next: string | null = null;
+  for (const r of rs) {
+    const a = r.start.slice(0, 10);
+    const b = (r.end || r.start).slice(0, 10);
+    if (b < today) continue;
+    if (a <= today) return "D-DAY";
+    if (!next || a < next) next = a;
+  }
+  if (!next) return "일정";
+  const days = Math.round((Date.parse(`${next}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400e3);
+  return `D-${days}`;
+}

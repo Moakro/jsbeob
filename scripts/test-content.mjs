@@ -138,6 +138,45 @@ try {
   const newsList = (await call("/api/posts?board=news&limit=50")).data.posts ?? [];
   check("목록: 고정 글이 맨 앞쪽(고정 글끼리 묶음)", newsList.findIndex((p) => p.id === pAdm) < newsList.findIndex((p) => p.id === p60) && newsList.find((p) => p.id === pAdm)?.is_pinned === true);
   check("목록: 일정 기간(period)이 실림", newsList.find((p) => p.id === p60)?.period?.start === D(1));
+  check(
+    "목록: 일정 블록별 기간(period.ranges, D데이 배지용)",
+    JSON.stringify(newsList.find((p) => p.id === p60)?.period?.ranges) === JSON.stringify([{ start: D(1), end: D(3) }, { start: D(10), end: null }]),
+    JSON.stringify(newsList.find((p) => p.id === p60)?.period),
+  );
+  // 알림 목록 탭(kind) — 일정 = 일정 블록이 든 글, 소식 = 나머지. 공지(고정)는 제 탭에서도 맨 앞, 쪽 수도 탭 기준 (2026-12-02)
+  const e4 = await newsPost(c60, { title: `탭 소식 ${stamp}` });
+  const pPlain = idOf(e4);
+  if (pPlain) made.posts.push(pPlain);
+  const kindList = async (k) => (await call(`/api/posts?board=news&limit=50&page=1${k ? `&kind=${k}` : ""}`)).data;
+  const kAll = await kindList(null), kSch = await kindList("schedule"), kNews = await kindList("news");
+  const tabIds = (d) => (d.posts ?? []).map((p) => p.id);
+  check(
+    "탭: 일정(kind=schedule)은 일정 글만, 공지 일정 글이 맨 앞",
+    tabIds(kSch).includes(p60) && tabIds(kSch).includes(pAdm) && !tabIds(kSch).includes(pPlain) && kSch.posts.every((p) => !!p.period) && kSch.posts[0]?.is_pinned === true,
+    JSON.stringify(tabIds(kSch)),
+  );
+  check("탭: 소식(kind=news)은 일정 없는 글만", tabIds(kNews).includes(pPlain) && !tabIds(kNews).includes(p60) && kNews.posts.every((p) => !p.period), JSON.stringify(tabIds(kNews)));
+  check("탭: 전체 = 일정 + 소식(쪽 수·글 수도 탭 기준)", kAll.total === kSch.total + kNews.total && kSch.total < kAll.total, `${kAll.total} ${kSch.total} ${kNews.total}`);
+  check("탭: 소식 탭 순서는 전체 목록 순서 그대로", JSON.stringify(tabIds(kAll).filter((x) => tabIds(kNews).includes(x))) === JSON.stringify(tabIds(kNews)));
+  // 일정 탭: 공지 먼저, 그 안팎에서 D데이 임박순(진행 중 → 가까운 시작일), 끝난 일정은 뒤에 최근에 끝난 것부터
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const schKey = (p) => {
+    const rs = p.period?.ranges ?? [p.period];
+    const open = rs.filter((r) => (r.end ?? r.start) >= today).map((r) => (r.start <= today ? today : r.start)).sort();
+    const lastEnd = rs.map((r) => r.end ?? r.start).sort().pop();
+    return [p.is_pinned ? 0 : 1, open.length ? 0 : 1, open[0] ?? "", open.length ? "" : lastEnd];
+  };
+  const cmpKey = (a, b) => {
+    for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+    return a[3] === b[3] ? 0 : a[3] > b[3] ? -1 : 1; // 끝난 일정: 최근에 끝난 것부터
+  };
+  const sk = (kSch.posts ?? []).map(schKey);
+  check("탭: 일정 탭은 공지 먼저, D데이 임박순, 끝난 일정은 뒤(최근 끝난 것부터)", sk.every((k, i) => i === 0 || cmpKey(sk[i - 1], k) <= 0), JSON.stringify(sk));
+  const pPast = idOf(await newsPost(c60, { title: `탭 지난 일정 ${stamp}`, blocks: [txt("txt_p1", "x"), sch("sch_p1", "2020-01-01", "2020-01-03")] }));
+  const pSoon = idOf(await newsPost(c60, { title: `탭 곧 일정 ${stamp}`, blocks: [txt("txt_p2", "x"), sch("sch_p2", today)] }));
+  made.posts.push(...[pPast, pSoon].filter(Boolean));
+  const sch2 = tabIds(await kindList("schedule"));
+  check("탭: 오늘 일정(D-DAY)이 다가올 일정(2099년)보다 앞, 끝난 일정은 그 뒤", sch2.indexOf(pSoon) < sch2.indexOf(p60) && sch2.indexOf(p60) < sch2.indexOf(pPast), JSON.stringify(sch2));
 
   // 수정 권한
   const upd60 = await call(`/api/posts/${p60}`, {

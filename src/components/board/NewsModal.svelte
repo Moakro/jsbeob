@@ -1,13 +1,14 @@
 <script lang="ts">
   import { LEVEL } from "../../data/levels";
-  // 소식 모달 — 'jb:news-open' 이벤트로 열고, 글 + 소식 목록을 함께 보인다. syncUrl 이면 주소를 글 주소로 바꾼다.
+  import { ddayLabel } from "../../data/date-text";
+  // 알림 모달(2026-12-02 '소식'에서 이름 바꿈) — 'jb:news-open' 이벤트로 열고, 글 + 소식 목록을 함께 보인다. syncUrl 이면 주소를 글 주소로 바꾼다.
   // 복원(2026-11-01): 배포본 SSR(NewsRows 청크)·클라이언트(_astro/NewsModal.*.js) 기준.
   import { onMount, tick } from "svelte";
   import { api, fmtPeriodFull, fmtPostDate, NEWS_OPEN_EVENT, postHref, type BoardConfig, type MeUser, type PostDetail } from "../../lib/api";
   import { confirmDialog } from "../../lib/confirm";
   import ModalFrame from "../ModalFrame.svelte";
   import ShareButton from "../ShareButton.svelte";
-  import NewsList from "./NewsList.svelte";
+  import NewsList, { type NewsTab } from "./NewsList.svelte";
   import PublishToggle from "./PublishToggle.svelte";
 
   let { openId = null, syncUrl = false }: { openId?: string | null; syncUrl?: boolean } = $props();
@@ -25,6 +26,9 @@
     (html ?? "").replace(/(<img\b[^>]*?) loading="lazy"/, '$1 fetchpriority="high"');
   // 주소로 바로 연 첫 글을 다 읽을 때까지 아래 목록 감춤 (CLS) — 목록 안에서 다른 글을 고를 때는 감추지 않는다
   let holdList = $state(!!openId);
+  // 아래 목록 탭 — 글을 열면 그 글의 탭(일정 글 → 일정, 나머지 → 소식), '전체 보기'는 전체.
+  // 바깥(상자·달력 등)에서 글을 열면 글을 읽고 나서 정하므로 그동안은 null(목록을 그리지 않음) (2026-12-02)
+  let tab = $state<NewsTab | null>(null);
   let cfgP: Promise<void> | null = null;
 
   // 삭제 — 게시판 설정(소식)의 삭제 권한을 따른다: 관리자, 삭제 등급 이상, 또는 본인 글 삭제 허용 시 글쓴이 (2026-11-21)
@@ -84,7 +88,8 @@
       !post.body_html.includes("sch-title"),
   );
 
-  async function show(next: string | null, block: string | null = null) {
+  /** kind: 목록에서 고른 글처럼 종류를 이미 알면 그 탭으로 바로 */
+  async function show(next: string | null, block: string | null = null, kind: NewsTab | null = null) {
     if (!open)
       // 닫을 때 돌아갈 주소. 글 주소로 바로 들어왔거나 PC 의 #news 면 도생광장으로.
       returnUrl =
@@ -96,6 +101,7 @@
     id = next;
     post = null;
     error = null;
+    tab = next ? kind : "all";
     if (syncUrl) history.replaceState(history.state, "", next ? postHref("news", next) : returnUrl);
     await tick();
     root?.closest(".mf-back")?.scrollTo({ top: 0 });
@@ -108,12 +114,14 @@
       await Promise.allSettled([cfgP, api.me()]);
       if (id === next) {
         post = r.post;
+        tab = r.post.period ? "schedule" : "news";
         loading = false;
         focusBlock(block);
       }
     } catch (e) {
       if (id === next) error = e instanceof Error ? e.message : "글을 불러오지 못했습니다";
     } finally {
+      if (id === next && !tab) tab = "all";
       loading = false;
       holdList = false;
     }
@@ -125,7 +133,8 @@
   }
 
   onMount(() => {
-    const onOpen = (e: Event) => show((e as CustomEvent).detail?.id ?? null, (e as CustomEvent).detail?.block ?? null);
+    const onOpen = (e: Event) =>
+      show((e as CustomEvent).detail?.id ?? null, (e as CustomEvent).detail?.block ?? null, (e as CustomEvent).detail?.kind ?? null);
     window.addEventListener(NEWS_OPEN_EVENT, onOpen);
     api
       .me()
@@ -143,7 +152,7 @@
   });
 </script>
 
-<ModalFrame {open} onclose={close} label="소식" title="소식">
+<ModalFrame {open} onclose={close} label="알림" title="알림">
   <div class="nm" bind:this={root}>
     {#if id}
       {#if loading}
@@ -156,7 +165,7 @@
           <div class="head">
             <h1>
               {#if post.is_pinned}<span class="tag notice">공지</span>{/if}
-              {#if post.period}<span class="tag sched">일정</span>{/if}
+              {#if post.period}<span class="tag sched">{ddayLabel(post.period)}</span>{/if}
               {#if !post.is_pinned && !post.period}<span class="tag">소식</span>{/if}
               <span class="tt">{post.title}</span>
             </h1>
@@ -183,8 +192,8 @@
     {/if}
     <!-- 글 주소로 바로 들어왔을 때는 그 글을 읽는 동안 아래 목록을 감춰 둔다 — 목록이 먼저 그려졌다가 글이 들어오며
          밀려 내려가지 않게(CLS). 목록은 그동안에도 불러 두고, 글이 오면(또는 실패하면) 함께 보인다 (2026-12-01 속도 개선) -->
-    <div class="list" class:under={!!id} hidden={holdList}>
-      <NewsList current={id} onpick={(x) => show(x)} inquiry={!!id} />
+    <div class="list" class:under={!!id} hidden={holdList || !tab}>
+      <NewsList current={id} onpick={(x, k) => show(x, null, k)} inquiry={!!id} {tab} ontab={(t) => (tab = t)} />
     </div>
   </div>
 </ModalFrame>

@@ -2296,7 +2296,15 @@ function shapePost(r, includeBody) {
     // 본문 첫 블록이 소제목이면 그 글(오리알터 카드에서 굵게 — ＋ 버튼 시트의 '제목', 2026-11-28)
     ...r.lead_heading ? { lead_heading: r.lead_heading } : {},
     // 소식 일정 기간(달력에 들어간 일정) — 없으면 null
-    period: r.ev_start ? { start: r.ev_start, end: r.ev_end ?? null } : null,
+    // ranges: 일정 블록 하나하나의 기간 — 제목 앞 D데이 배지(가장 가까운 안 끝난 일정 기준)용 (2026-12-02)
+    period: r.ev_start ? {
+      start: r.ev_start,
+      end: r.ev_end ?? null,
+      ranges: r.ev_ranges ? String(r.ev_ranges).split(",").map((x) => {
+        const [a, b] = x.split("~");
+        return { start: a, end: b && b !== a ? b : null };
+      }) : undefined
+    } : null,
     // 최근 댓글 한 건(오리알터 피드 카드 아래 미리보기 — 밴드처럼)
     ...r.lc_body != null ? { last_comment: { body: r.lc_body, author: r.lc_author ?? "회원", created_at: toIsoUtc(r.lc_at) } } : {},
     created_at: toIsoUtc(r.created_at),
@@ -2368,6 +2376,20 @@ async function listPosts(req, env) {
     where.push("p.category=?");
     binds.push(category);
   }
+  // kind: 알림 목록 탭 — schedule = 일정 블록이 든 글(period 와 같은 기준: events 가 있는 글), news = 나머지 (2026-12-02)
+  const kind = url.searchParams.get("kind");
+  if (kind === "schedule") where.push("EXISTS (SELECT 1 FROM events e WHERE e.source_post_id = p.id)");
+  else if (kind === "news") where.push("NOT EXISTS (SELECT 1 FROM events e WHERE e.source_post_id = p.id)");
+  // 일정 탭 순서 — D데이 임박순(진행 중 → D-1 → D-2 …), 끝난 일정은 그 뒤에 최근에 끝난 것부터. 공지(고정)는 그대로 맨 위.
+  // 여러 일정이 든 글은 아직 끝나지 않은 가장 가까운 일정 기준(배지와 같음), 날짜는 한국 날짜 (2026-12-02 오너)
+  let kindOrder = "";
+  const kindOrderBinds = [];
+  if (kind === "schedule") {
+    const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    const nextKey = "(SELECT MIN(CASE WHEN e.start_date <= ? THEN ? ELSE e.start_date END) FROM events e WHERE e.source_post_id = p.id AND COALESCE(e.end_date, e.start_date) >= ?)";
+    kindOrder = `${nextKey} IS NULL, ${nextKey}, (SELECT MAX(COALESCE(e.end_date, e.start_date)) FROM events e WHERE e.source_post_id = p.id) DESC, `;
+    kindOrderBinds.push(today, today, today, today, today, today);
+  }
   const author = url.searchParams.get("author");
   if (author) {
     where.push("p.author_id=?");
@@ -2410,6 +2432,7 @@ async function listPosts(req, env) {
             lc.body AS lc_body, lc.created_at AS lc_at, lcu.display_name AS lc_author,
             (SELECT MIN(e.start_date) FROM events e WHERE e.source_post_id = p.id) AS ev_start,
             (SELECT NULLIF(MAX(COALESCE(e.end_date, e.start_date)), MIN(e.start_date)) FROM events e WHERE e.source_post_id = p.id) AS ev_end,
+            (SELECT group_concat(e.start_date || '~' || COALESCE(e.end_date, e.start_date), ',') FROM events e WHERE e.source_post_id = p.id) AS ev_ranges,
             u.id AS author_uid, u.display_name AS author_name, u.avatar_url AS author_avatar,
             u.affiliation AS author_affiliation, u.level AS author_level,
             ${POST_COMMENT_COUNT_SQL} AS comment_count
@@ -2420,9 +2443,9 @@ async function listPosts(req, env) {
        ORDER BY c2.created_at DESC LIMIT 1)
      LEFT JOIN users lcu ON lcu.id = lc.user_id
      WHERE ${where.join(" AND ")}
-     ORDER BY ${fromOrder}p.is_pinned DESC, p.created_at DESC
+     ORDER BY ${fromOrder}p.is_pinned DESC, ${kindOrder}p.created_at DESC
      LIMIT ? OFFSET ?`
-  ).bind(...binds, ...fromOrder ? [from] : [], limit + 1, pageNo ? (pageNo - 1) * limit : 0).all();
+  ).bind(...binds, ...fromOrder ? [from] : [], ...kindOrderBinds, limit + 1, pageNo ? (pageNo - 1) * limit : 0).all();
   let total = null;
   if (pageNo) {
     const c = await env.DB.prepare(`SELECT COUNT(*) AS n FROM posts p WHERE ${where.join(" AND ")}`).bind(...binds).first();
@@ -2629,6 +2652,7 @@ async function getPost(req, env, id) {
             u.affiliation AS author_affiliation, u.level AS author_level, mp.branch AS author_branch,
             (SELECT MIN(e.start_date) FROM events e WHERE e.source_post_id = p.id) AS ev_start,
             (SELECT NULLIF(MAX(COALESCE(e.end_date, e.start_date)), MIN(e.start_date)) FROM events e WHERE e.source_post_id = p.id) AS ev_end,
+            (SELECT group_concat(e.start_date || '~' || COALESCE(e.end_date, e.start_date), ',') FROM events e WHERE e.source_post_id = p.id) AS ev_ranges,
             ${POST_COMMENT_COUNT_SQL} AS comment_count
      FROM posts p JOIN users u ON u.id = p.author_id
      LEFT JOIN member_profiles mp ON mp.user_id = u.id
