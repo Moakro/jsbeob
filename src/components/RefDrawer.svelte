@@ -248,6 +248,37 @@
     await showAnchor(anchor);
   }
 
+  /** 본문 주석 [n] — 같은 글의 주석 문단(#fn-n)을 카드로 연다(서버 요청 없음, 2026-12-02) */
+  function openNote(a: HTMLElement) {
+    const n = a.dataset.note ?? "";
+    const scope = a.closest(".sd-content") ?? a.closest(".prose") ?? document;
+    const el = scope.querySelector<HTMLElement>(`[id="fn-${CSS.escape(n)}"]`);
+    if (!n || !el) return false;
+    const k = keyOf("note", n);
+    const i = tabs.findIndex((t) => t.key === k);
+    const card = {
+      kind: "note",
+      id: n,
+      label: "주석",
+      title: `[${n}]`,
+      body_html: `<p>${el.innerHTML.replace(/^\s*\[\d+\]\s*/, "")}</p>`,
+    };
+    if (i >= 0) tabs[i].card = card;
+    else {
+      if (!modal) themeBundle = false;
+      themePost = null;
+      tabs = [...tabs, { key: k, card, error: null, backlinks: null }];
+    }
+    open = true;
+    tab = "refs";
+    view = "card";
+    const to = i >= 0 ? i : tabs.length - 1;
+    if (to !== active) dir = to > active ? 1 : -1;
+    swipeFrom = 0;
+    active = to;
+    return true;
+  }
+
   const loadingKeys = new Set<string>();
   async function loadCard(k: string) {
     const t0 = tabs.find((t) => t.key === k);
@@ -659,6 +690,10 @@
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a") as HTMLAnchorElement | null;
       if (!a) return;
+      if (a.dataset.note && openNote(a)) {
+        e.preventDefault();
+        return;
+      }
       if (a.dataset.drawerKind && a.dataset.drawerId) {
         e.preventDefault();
         openCard(a.dataset.drawerKind, a.dataset.drawerId, a.dataset.drawerAnchor);

@@ -250,7 +250,8 @@ CREATE TABLE map_points (
   created_by  TEXT REFERENCES users(id),
   updated_by  TEXT REFERENCES users(id),
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  icon        TEXT                    -- 마커 아이콘 덮어쓰기(비우면 태그 아이콘, 2026-12-02)
 );
 CREATE TABLE tags (
   id          TEXT PRIMARY KEY,
