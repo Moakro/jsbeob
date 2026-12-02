@@ -43,6 +43,8 @@ export interface PostAttachment {
 export interface Period {
   start: string;
   end: string | null;
+  /** 일정 블록 하나하나의 기간 — D데이 배지용(옛 API 응답에는 없음) */
+  ranges?: { start: string; end: string | null }[];
 }
 
 export interface PostSummary {
@@ -102,6 +104,8 @@ export interface ListPostsParams {
   page?: number;
   /** 글쓴이·관리자에게 대기(pending) 글도 — 목록형 게시판 '전체 보기' 목록용. 비공개(hidden)는 목록에 안 나온다 */
   with_hidden?: boolean;
+  /** 알림 목록 탭 — schedule: 일정 블록이 든 글, news: 나머지 (2026-12-02) */
+  kind?: "schedule" | "news";
 }
 
 export interface ListPostsResult {
@@ -203,6 +207,7 @@ export const api = {
     if (params.author) sp.set("author", params.author);
     if (params.page) sp.set("page", String(params.page));
     if (params.with_hidden) sp.set("with_hidden", "1");
+    if (params.kind) sp.set("kind", params.kind);
     return req<ListPostsResult>(`/api/posts?${sp.toString()}`);
   },
   /** 게시판의 대기(공개 심사 중) 글 수 — 관리자는 전부, 회원은 본인 글만, 비회원 0 */

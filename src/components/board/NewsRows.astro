@@ -1,5 +1,6 @@
 ---
 import { fmtPeriodFull, fmtPostDate, postHref } from "../../lib/api";
+import { ddayLabel } from "../../data/date-text";
 const { news } = Astro.props;
 ---
 
@@ -10,7 +11,7 @@ const { news } = Astro.props;
       <a href={postHref(n.board, n.id)} data-news-id={n.id}>
         {" "}
         {n.is_pinned && <span class="news-board notice">공지</span>}{" "}
-        {n.period && <span class="news-board sched">일정</span>}{" "}
+        {n.period && <span class="news-board sched" data-dday={JSON.stringify(n.period)}>{ddayLabel(n.period)}</span>}{" "}
         {!n.is_pinned && !n.period && <span class="news-board">소식</span>}{" "}
         <span class="news-title">{n.title}</span>{" "}
       </a>{" "}
@@ -75,3 +76,15 @@ const { news } = Astro.props;
     font-weight: 700;
   }
 </style>
+
+<script>
+  // 일정 배지(D-N·D-DAY·일정)는 비회원 페이지 캐시(5분)·브라우저 캐시에 든 HTML 이 자정을 넘겨도 맞게 화면에서 다시 센다 (2026-12-02)
+  import { ddayLabel } from "../../data/date-text";
+  for (const el of document.querySelectorAll<HTMLElement>("[data-dday]")) {
+    try {
+      el.textContent = ddayLabel(JSON.parse(el.dataset.dday!));
+    } catch {
+      /* 서버가 그린 글자 그대로 */
+    }
+  }
+</script>

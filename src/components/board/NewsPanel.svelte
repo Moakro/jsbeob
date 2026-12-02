@@ -5,4 +5,4 @@
   import { NEWS_OPEN_EVENT } from "../../lib/api";
 </script>
 
-<NewsList onpick={(id) => window.dispatchEvent(new CustomEvent(NEWS_OPEN_EVENT, { detail: { id } }))} />
+<NewsList onpick={(id, kind) => window.dispatchEvent(new CustomEvent(NEWS_OPEN_EVENT, { detail: { id, kind } }))} />
