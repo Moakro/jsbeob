@@ -40,8 +40,14 @@
     const today = startOfDay(new Date());
     const year = today.getFullYear();
     const out: Item[] = [];
+    // 기념일·일정 두 요청을 동시에 보낸다(차례로 기다리지 않게 — 2026-12-01 속도 개선)
+    const to = new Date(today.getTime() + HORIZON_DAYS * 864e5);
+    const annualP = fetch(`/api/events?category=${encodeURIComponent("기념일")}`).then((res) => res.json());
+    const schedP = fetch(`/api/events?from=${ymdLocal(today)}&to=${ymdLocal(to)}`).then((res) => res.json());
+    annualP.catch(() => {});
+    schedP.catch(() => {});
     try {
-      const r = await fetch(`/api/events?category=${encodeURIComponent("기념일")}`).then((res) => res.json());
+      const r = await annualP;
       for (const ev of r?.events ?? []) {
         // 올해 남은 날이 없으면 내년
         for (const y of [year, year + 1]) {
@@ -64,8 +70,7 @@
     } catch {}
     // 소식에 등록한 일정 — 진행 중이면 '진행 중', 아니면 시작일 기준 D-n
     try {
-      const to = new Date(today.getTime() + HORIZON_DAYS * 864e5);
-      const r = await fetch(`/api/events?from=${ymdLocal(today)}&to=${ymdLocal(to)}`).then((res) => res.json());
+      const r = await schedP;
       for (const ev of r?.events ?? []) {
         if (ev.is_annual || ev.category !== "일정" || !ev.source_post_id) continue;
         const start = toDate(ev.start_date);
@@ -105,7 +110,7 @@
     <a href="/calendar/">달력 →</a>
   </div>
   {#if items === null}
-    <p class="dim">불러오는 중…</p>
+    <p class="dim loading">불러오는 중…</p>
   {:else if !items.length}
     <p class="dim">다가오는 기념일이 없습니다.</p>
   {:else}
@@ -215,5 +220,10 @@
     margin: 0;
     color: var(--color-muted);
     font-size: 0.9rem;
+  }
+  /* 불러오는 동안 목록 최대 높이(4줄 × 40px)만큼 자리를 잡아 둔다 — 모바일에서는 이 상자가 첫 화면 맨 위에 있어
+     목록이 들어올 때 아래 내용이 밀려 내려갔다(CLS). 목록이 그려지면 없어진다 (2026-12-01 속도 개선) */
+  .dim.loading {
+    min-height: 160px;
   }
 </style>

@@ -20,6 +20,12 @@
   let me = $state<MeUser | null>(null);
   let returnUrl = "";
   let root = $state<HTMLElement | undefined>(undefined);
+  // 본문 첫 사진은 팝업을 열면 바로 보이는 자리라 lazy 를 빼고 먼저 받는다(LCP). 나머지 사진은 그대로 lazy (2026-12-01 속도 개선)
+  const firstEager = (html: string | null | undefined) =>
+    (html ?? "").replace(/(<img\b[^>]*?) loading="lazy"/, '$1 fetchpriority="high"');
+  // 주소로 바로 연 첫 글을 다 읽을 때까지 아래 목록 감춤 (CLS) — 목록 안에서 다른 글을 고를 때는 감추지 않는다
+  let holdList = $state(!!openId);
+  let cfgP: Promise<void> | null = null;
 
   // 삭제 — 게시판 설정(소식)의 삭제 권한을 따른다: 관리자, 삭제 등급 이상, 또는 본인 글 삭제 허용 시 글쓴이 (2026-11-21)
   let cfg = $state<BoardConfig | null>(null);
@@ -97,6 +103,9 @@
     loading = true;
     try {
       const r = await api.getPost(next);
+      // 공유 버튼(게시판 설정)·수정/삭제(로그인)가 글보다 늦게 오면 제목 줄이 커지며 본문이 밀렸다(CLS) —
+      // 글을 보이기 전에 함께 기다린다. 둘 다 이미 보낸 요청이라 대개 기다림이 없다 (2026-12-01 속도 개선)
+      await Promise.allSettled([cfgP, api.me()]);
       if (id === next) {
         post = r.post;
         loading = false;
@@ -106,6 +115,7 @@
       if (id === next) error = e instanceof Error ? e.message : "글을 불러오지 못했습니다";
     } finally {
       loading = false;
+      holdList = false;
     }
   }
 
@@ -121,9 +131,11 @@
       .me()
       .then((r) => (me = r.user))
       .catch(() => {});
-    api
+    cfgP = api
       .board("news")
-      .then((r) => (cfg = r.board))
+      .then((r) => {
+        cfg = r.board;
+      })
       .catch(() => {});
     if (openId) show(openId, location.hash.startsWith("#b-") ? decodeURIComponent(location.hash.slice(3)) : null);
     else if (syncUrl && location.hash === "#news" && matchMedia("(min-width: 861px)").matches) show(null);
@@ -165,11 +177,13 @@
               >{/if}
           </p>
           <PublishToggle {post} {me} onchange={(h) => post && (post = { ...post, is_hidden: h, is_pending: false })} />
-          <div class="body" class:plain-one={plainOne}>{@html post.body_html}</div>
+          <div class="body" class:plain-one={plainOne}>{@html firstEager(post.body_html)}</div>
         </article>
       {/if}
     {/if}
-    <div class="list" class:under={!!id}>
+    <!-- 글 주소로 바로 들어왔을 때는 그 글을 읽는 동안 아래 목록을 감춰 둔다 — 목록이 먼저 그려졌다가 글이 들어오며
+         밀려 내려가지 않게(CLS). 목록은 그동안에도 불러 두고, 글이 오면(또는 실패하면) 함께 보인다 (2026-12-01 속도 개선) -->
+    <div class="list" class:under={!!id} hidden={holdList}>
       <NewsList current={id} onpick={(x) => show(x)} inquiry={!!id} />
     </div>
   </div>
