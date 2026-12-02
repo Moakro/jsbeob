@@ -107,7 +107,27 @@
     };
     pointFor = null;
   }
+  /** 지도 블록 지도 테마 고르기 — 사이트 지도의 테마(지도에 보이는 태그) 목록 (2026-12-02) */
+  let tagFor = $state<string | null>(null);
+  let mapTags = $state<{ id: string; name: string; color: string; members: string[] }[] | null>(null);
+  async function openTagPick(b: EditBlock) {
+    tagFor = tagFor === b._k ? null : b._k;
+    if (tagFor && !mapTags) {
+      try {
+        mapTags = (await fetch("/api/content/map-points").then((r) => r.json()))?.tags ?? [];
+      } catch {
+        mapTags = [];
+      }
+    }
+  }
+  function setTag(b: EditBlock, t: { id: string; name: string }) {
+    b.tag = t.id;
+    b.view_title = t.name;
+    b.view_kind = "지도 테마";
+    tagFor = null;
+  }
   function clearPoint(b: EditBlock) {
+    b.tag = null;
     b.point = null;
     b.view_point = null;
     b.view_title = b.view_kind = null;
@@ -531,7 +551,14 @@
           {/if}
           <input placeholder="영상 설명 (선택)" maxlength="500" bind:value={b.caption} />
         {:else if b.type === "map"}
-          {#if b.point}
+          {#if b.tag}
+            <div class="ref-chip pt-chip">
+              <span class="kind">{b.view_kind ?? "지도 테마"}</span>
+              <span class="t">{b.view_title ?? "(테마 확인 중)"}</span>
+              <button type="button" class="link" onclick={() => clearPoint(b)}>다시 고르기</button>
+            </div>
+            <p class="hint">방문자 화면에는 이 테마의 지도 장소 전부가 테마 번호 마커로 한 화면에 보이는 지도가 들어갑니다.</p>
+          {:else if b.point}
             {@const vp = b.view_point}
             <div class="ref-chip pt-chip">
               <span class="pt-no" title="방문자 모달 지도의 번호(글 순서)">{pointNo(b.point)}</span>
@@ -558,8 +585,23 @@
               <button type="button" class="btn-s" onclick={() => (pointFor = pointFor === b._k ? null : b._k)}
                 >지도 장소 고르기</button
               >
+              <button type="button" class="btn-s" onclick={() => openTagPick(b)}>지도 테마 고르기</button>
               <span class="note">블록 하나에 장소 하나 — 여러 곳이면 지도 블록을 여러 개 넣습니다</span>
             </div>
+            {#if tagFor === b._k}
+              <div class="tag-pick">
+                {#if !mapTags}
+                  <span class="note">불러오는 중…</span>
+                {:else}
+                  {#each mapTags as t (t.id)}
+                    <button type="button" class="btn-s" onclick={() => setTag(b, t)}
+                      ><span class="tag-dot" style:background={t.color}></span>{t.name}
+                      <small>{t.members?.length ?? 0}곳</small></button
+                    >
+                  {/each}
+                {/if}
+              </div>
+            {/if}
             {#if pointFor === b._k}
               <PointPicker {mode} onpick={(p) => setPoint(b, p)} oncancel={() => (pointFor = null)} />
             {/if}
@@ -757,11 +799,20 @@
     background: var(--color-surface-2);
     border-left: 3px solid var(--color-gold-soft);
   }
-  .row {
+  .row,
+  .tag-pick {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .tag-pick .btn-s {
+    gap: 6px;
+  }
+  .tag-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
   }
   .btn-s {
     display: inline-flex;

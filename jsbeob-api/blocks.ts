@@ -28,6 +28,7 @@ export function imageItems(b) {
 export const allMediaIds = (blocks) => [...new Set(blocks.flatMap(imageItems).map((i) => i.media_id).filter(Boolean))];
 export const allKeys = (blocks) => [...new Set(blocks.flatMap(imageItems).map((i) => i.key).filter(Boolean))];
 export const allPointIds = (blocks) => [...new Set(blocks.filter((b) => b.type === "map" && b.point).map((b) => b.point))];
+export const allTagIds = (blocks) => [...new Set(blocks.filter((b) => b.type === "map" && b.tag).map((b) => b.tag))];
 const blockRef = (b) => b.ref ?? b.source_ref;
 function parseRef(v) {
   const r = v;
@@ -173,9 +174,12 @@ export function normalizeBlocks(raw, opts) {
         block = { id, type, ref, block: target, ...caption ? { caption } : {} };
       }
     } else if (type === "map") {
+      // 지도 블록 = 장소 하나(point) 또는 지도 테마 하나(tag, 2026-12-02 — 그 테마의 지도 장소 전부를 테마 번호 마커로)
       const point = s(b.point, 64, "지도 장소");
+      const tag = point ? void 0 : s(b.tag, 64, "지도 테마");
       const caption = s(b.caption, 500, "지도 설명");
       if (point) block = { id, type, point, ...caption ? { caption } : {} };
+      else if (tag) block = { id, type, tag, ...caption ? { caption } : {} };
       else if (caption) throw new BlockError("지도 블록의 장소를 골라 주세요");
     } else if (type === "verse") {
       if (!opts.allowMedia) throw new BlockError("사용할 수 없는 블록입니다");
@@ -316,6 +320,11 @@ export async function resolveBlocks(db, blocks, siteHosts2, keyPolicy, pointPoli
       }
     }
   }
+  const tids = allTagIds(out);
+  if (tids.length) {
+    const rs = await db.prepare(`SELECT id FROM tags WHERE on_map=1 AND status='active' AND id IN (${tids.map(() => "?").join(",")})`).bind(...tids).all();
+    if ((rs.results ?? []).length !== tids.length) throw new BlockError("지도 블록의 지도 테마를 찾지 못했습니다");
+  }
   for (const b of out.filter((x) => x.type === "imageref")) {
     const row = await loadTargetBlocks(db, b.ref.kind, b.ref.id);
     const hit = row?.blocks.find((x) => x.id === b.block && x.type === "image");
@@ -388,7 +397,7 @@ export function refHref(kind, r) {
   return `/community/${r.board}/${r.id}/`;
 }
 export async function loadRenderCtx(db, blocks, urlFor) {
-  const ctx = { media: new Map(), keys: new Map(), refs: new Map(), imgrefs: new Map(), points: new Map() };
+  const ctx = { media: new Map(), keys: new Map(), refs: new Map(), imgrefs: new Map(), points: new Map(), tags: new Map() };
   const extra = [];
   for (const b of blocks.filter((x) => x.type === "imageref" && x.ref && x.block)) {
     const t = await loadTargetBlocks(db, b.ref.kind, b.ref.id);
@@ -456,6 +465,28 @@ export async function loadRenderCtx(db, blocks, urlFor) {
       });
     }
   }
+  // 지도 테마 지도 블록 — 장소 순서·이름·마커 = 지도 테마(서랍 테마 첫 쪽·사이트 지도 /map/?tag= 번호)와 같은 계산:
+  //   공개된 지도 장소, tag_links.sort_order 순(번호), 테마 안 이름 덮어쓰기(tag_links.label), 마커 색·아이콘 = pointStyles
+  for (const tid of allTagIds(blocks)) {
+    const t = await db.prepare("SELECT id, slug, name, on_map, status FROM tags WHERE id=?").bind(tid).first();
+    if (!t) continue;
+    const prs = (await db.prepare(
+      `SELECT mp.id, mp.name, mp.lat, mp.lng, tl.label AS tl_label FROM tag_links tl JOIN map_points mp ON mp.id=tl.owner_id
+        WHERE tl.tag_id=? AND tl.owner_type='point' AND mp.status='published' ORDER BY tl.sort_order, mp.name`
+    ).bind(tid).all()).results ?? [];
+    const styles = await pointStyles(db, prs.map((r) => r.id));
+    ctx.tags.set(tid, {
+      id: t.id,
+      slug: t.slug,
+      name: t.name,
+      visible: t.on_map === 1 && t.status === "active",
+      points: prs.map((r) => {
+        const st0 = styles.get(r.id);
+        const st = st0 && st0.icon !== "doc" ? st0 : DOC_MARKER;
+        return { id: r.id, name: r.tl_label || r.name, lat: r.lat, lng: r.lng, color: st.color, icon: st.icon };
+      })
+    });
+  }
   const po = byKind("post");
   if (po.length) {
     const rs = await db.prepare(`SELECT p.id, p.board, p.category, p.title, p.status, p.is_private, bd.label AS board_label, ${THEME_KEY_SQL("p")} FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.id IN (${po.map(() => "?").join(",")}) AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`).bind(...po).all();
@@ -497,14 +528,20 @@ function noteNumbers(blocks) {
   }
   return out;
 }
-/** 텍스트 블록 — 주석 문단에는 앵커 id, 본문 속 [n] 은 주석 서랍을 여는 위첨자 */
+/** 문단 속 사이트 링크 — [문구](/사이트 경로) (2026-12-02). 사이트 안 경로(/ 로 시작, // 아님)만 링크로, 나머지는 글자 그대로.
+ *  esc 한 뒤의 글자에 쓴다(주소의 따옴표·꺾쇠는 이미 바뀌어 있다) */
+const INLINE_LINK_RE = /\[([^\[\]\n]+)\]\((\/(?!\/)[^\s()<>"]*)\)/g;
+const inlineLinks = (html) => html.replace(INLINE_LINK_RE, (_, label, href) => `<a href="${href}">${label}</a>`);
+/** 검색·발췌용 글자 — 링크 표기는 문구만 */
+const stripInlineLinks = (t) => (t ?? "").replace(INLINE_LINK_RE, "$1");
+/** 텍스트 블록 — 주석 문단에는 앵커 id, 본문 속 [n] 은 주석 서랍을 여는 위첨자, [문구](/경로) 는 사이트 링크 */
 function textParas(t, notes) {
-  if (!notes.size) return paras(t);
+  if (!notes.size) return splitParas(t).map((p) => `<p>${inlineLinks(esc(p)).replace(/\n/g, "<br>")}</p>`).join("");
   return splitParas(t).map((p) => {
     const m = NOTE_RE.exec(p);
     const n = m ? String(Number(m[1])) : "";
     if (m && notes.has(n)) return `<p class="fn-note" id="fn-${n}">${esc(p).replace(/\n/g, "<br>")}</p>`;
-    const body = esc(p).replace(/\[(\d{1,3})\]/g, (all, d) => {
+    const body = inlineLinks(esc(p)).replace(/\[(\d{1,3})\]/g, (all, d) => {
       const k = String(Number(d));
       return notes.has(k) ? `<a class="fn-ref" href="#fn-${k}" data-note="${k}"><sup>[${k}]</sup></a>` : all;
     });
@@ -603,6 +640,19 @@ export function renderBlocks(blocks, ctx) {
       const more = shown.length > 6 ? `<span class="imgref-more">+${shown.length - 6}</span>` : "";
       return `<figure class="blk blk-imgref"${idAttr} data-viewer="${esc(data)}"><div class="imgref-thumbs">${thumbs}${more}</div><figcaption>${b.caption ? `${esc(b.caption)} · ` : ""}<span class="imgref-src">${esc(r.kindLabel)} · ${esc(r.title)}</span></figcaption></figure>`;
     }
+    if (b.type === "map" && b.tag) {
+      // 지도 테마 지도 — 테마 장소 전부가 한 화면에 들어오는 위성 지도(MapBundle 이 그린다), 누르면 사이트 지도에서 그 테마가 켜진 채로
+      const t = ctx.tags.get(b.tag);
+      const pts = (t?.points ?? []).map((p, k) => ({ ...p, n: k + 1 })).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      if (!t || !t.visible || !pts.length) {
+        return `<p class="blk blk-map is-missing"${idAttr}><span class="ref-missing">삭제되었거나 공개되지 않은 지도 테마입니다</span></p>`;
+      }
+      const href = `/map/?tag=${encodeURIComponent(t.slug)}`;
+      const data = JSON.stringify(pts.map((p) => ({ n: p.n, name: p.name, lat: p.lat, lng: p.lng, color: p.color, icon: p.icon })));
+      return `<figure class="blk blk-map is-tag"${idAttr} data-map-tag="${esc(t.id)}" data-points="${esc(data)}"><a class="map-tag" href="${esc(href)}" aria-label="${esc(
+        `지도에서 보기: ${t.name}`
+      )}"><span class="map-tag-img" aria-hidden="true"></span></a><figcaption>${b.caption ? `${esc(b.caption)} · ` : ""}<a href="${esc(href)}">지도에서 보기 →</a></figcaption></figure>`;
+    }
     if (b.type === "map") {
       const p = b.point ? ctx.points.get(b.point) : void 0;
       if (!p || !p.visible) {
@@ -636,7 +686,8 @@ export function renderBlocks(blocks, ctx) {
 }
 export function plainFromBlocks(blocks, ctx) {
   return blocks.map((b) => {
-    if (b.type === "heading" || b.type === "text") return b.text ?? "";
+    if (b.type === "heading") return b.text ?? "";
+    if (b.type === "text") return stripInlineLinks(b.text);
     if (b.type === "verse") return [b.label, ...(b.lines ?? []).map((l) => stripWiki(l.t))].filter(Boolean).join("\n");
     if (b.type === "quote") return [b.text, b.source ? `— ${b.source}` : ""].filter(Boolean).join("\n");
     if (b.type === "image") return [b.caption, ...imageItems(b).map((i) => i.caption)].filter(Boolean).join("\n");
@@ -648,7 +699,7 @@ export function plainFromBlocks(blocks, ctx) {
       const r = ctx?.refs.get(`${b.ref.kind}:${b.ref.id}`);
       return b.ref.kind === "post" && !r?.visible ? "" : r?.title ?? "";
     }
-    if (b.type === "map") return [b.point ? ctx?.points.get(b.point)?.name : "", b.caption].filter(Boolean).join(" · ");
+    if (b.type === "map") return [b.point ? ctx?.points.get(b.point)?.name : b.tag ? ctx?.tags.get(b.tag)?.name : "", b.caption].filter(Boolean).join(" · ");
     return "";
   }).filter((x) => x && x.trim()).join("\n\n");
 }
@@ -682,6 +733,10 @@ export function blocksForEditor(blocks, ctx) {
     if (b.type === "link" && b.ref) {
       const r = refOf(b.ref);
       return { ...b, view_title: r?.title ?? null, view_href: r?.href ?? null, view_kind: r?.kindLabel ?? null };
+    }
+    if (b.type === "map" && b.tag) {
+      const t = ctx.tags.get(b.tag);
+      return { ...b, view_title: t?.name ?? null, view_kind: t ? t.visible ? "지도 테마" : "지도에 없는 테마" : null };
     }
     if (b.type === "map" && b.point) {
       const p = ctx.points.get(b.point);

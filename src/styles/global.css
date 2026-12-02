@@ -631,7 +631,68 @@ mark.q-hit {
 .blk-map figcaption .hanja {
   font-size: 0.9em;
 }
-.sd .map-thumb {
+/* 지도 테마 지도 블록(2026-12-02) — 테마 장소 전부가 한 화면에 들어오는 위성 지도(MapBundle 이 그림), 누르면 사이트 지도에서 그 테마 */
+.map-tag {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 30% 25%, rgba(120, 150, 110, 0.55), transparent 60%),
+    radial-gradient(ellipse at 75% 80%, rgba(90, 120, 150, 0.45), transparent 60%),
+    linear-gradient(160deg, #4b5a44, #2c3328);
+}
+.map-tag-img {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.map-tag:hover {
+  border-color: var(--color-primary);
+}
+.map-tag:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+/* 지도 마커(번호) — 사이트 지도·본문 묶음 지도(KakaoMap)와 지도 테마 블록이 같이 쓴다 */
+.km-mk {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+.km-pin {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  box-shadow: 0 2px 8px #00000080;
+}
+.km-num {
+  font: 700 13px/1 var(--font-sans, system-ui, sans-serif);
+  font-style: normal;
+  letter-spacing: -0.02em;
+}
+.km-mk.is-num .km-pin {
+  box-shadow:
+    0 2px 8px #00000080,
+    0 0 0 2px #0000002e;
+}
+.km-mk.is-doc .km-pin {
+  border-color: #4a4038;
+  color: #4a4038;
+}
+.sd .map-thumb,
+.sd .map-tag {
   cursor: default;
   pointer-events: none;
 }

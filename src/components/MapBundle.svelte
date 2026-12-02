@@ -1,5 +1,7 @@
 <script lang="ts">
   // 본문 지도 블록(.blk-map) — 썸네일(정적 지도·마커)을 그리고, 누르면 본문의 장소들을 묶어 큰 지도(KakaoMap)로 연다.
+  // 지도 테마 지도 블록(.blk-map[data-map-tag], 2026-12-02) — 테마 장소 전부가 한 화면에 들어오는 위성 지도에 테마 번호 마커
+  // (사이트 지도·서랍 테마와 같은 .km-mk.is-num 모양). 조작은 없고, 누르면 블록의 링크(사이트 지도에서 그 테마)로 간다.
   // 카카오맵 컴포넌트는 처음 열 때 동적으로 불러온다.
   // 복원(2026-11-01): 배포본 클라이언트(_astro/MapBundle.*.js) 기준.
   import { onMount, tick, type Component } from "svelte";
@@ -97,17 +99,79 @@
       repaintTimers.set(
         img,
         window.setTimeout(() => {
-          const blk = img.closest<HTMLElement>(".blk-map[data-map-point]");
+          const blk = img.closest<HTMLElement>(".blk-map[data-map-point], .blk-map[data-map-tag]");
           if (blk) {
             img.dataset.painted = "";
-            paintStatic(blk);
+            if (blk.dataset.mapTag) paintTag(blk);
+            else paintStatic(blk);
           }
         }, 250),
       );
     }
   }
 
+  /** 지도 테마 지도 — 위성+지명(HYBRID), 장소 전부가 들어오게 맞추고 번호 마커 */
+  function paintTag(el: HTMLElement) {
+    const box = el.querySelector<HTMLElement>(".map-tag-img");
+    if (!box || box.dataset.painted || !hasKakaoKey()) return;
+    let pts: { n: number; name: string; lat: number; lng: number; color: string; icon: string }[] = [];
+    try {
+      pts = JSON.parse(el.dataset.points ?? "[]");
+    } catch {}
+    if (!pts.length) return;
+    box.dataset.painted = "1";
+    loadKakaoMaps()
+      .then((kakao) => {
+        box.innerHTML = "";
+        box.dataset.w = String(box.clientWidth);
+        box.dataset.h = String(box.clientHeight);
+        const map = new kakao.maps.Map(box, {
+          center: new kakao.maps.LatLng(pts[0].lat, pts[0].lng),
+          level: 5,
+          draggable: false,
+          scrollwheel: false,
+          disableDoubleClick: true,
+          disableDoubleClickZoom: true,
+          keyboardShortcuts: false,
+        });
+        map.setMapTypeId(kakao.maps.MapTypeId.HYBRID);
+        if (pts.length > 1) {
+          const bounds = new kakao.maps.LatLngBounds();
+          for (const p of pts) bounds.extend(new kakao.maps.LatLng(p.lat, p.lng));
+          map.setBounds(bounds, 36, 36, 36, 36);
+        }
+        for (const p of pts) {
+          const mk = document.createElement("div");
+          mk.className = `km-mk is-num${p.icon === "doc" ? " is-doc" : ""}`;
+          mk.title = p.name;
+          const pin = document.createElement("span");
+          pin.className = "km-pin";
+          pin.style.background = p.icon === "doc" ? "#fff" : p.color;
+          pin.innerHTML = `<b class="km-num">${Number(p.n)}</b>`;
+          mk.appendChild(pin);
+          new kakao.maps.CustomOverlay({
+            position: new kakao.maps.LatLng(p.lat, p.lng),
+            content: mk,
+            xAnchor: 0,
+            yAnchor: 0,
+          }).setMap(map);
+        }
+        box.classList.add("is-ready");
+      })
+      .catch(() => {
+        box.dataset.painted = "";
+      });
+  }
+
   function scan() {
+    document.querySelectorAll<HTMLElement>(".blk-map[data-map-tag]").forEach((el) => {
+      if (el.dataset.mbInit) return;
+      el.dataset.mbInit = "1";
+      const img = el.querySelector(".map-tag-img");
+      if (img && ro) ro.observe(img);
+      if (io) io.observe(el);
+      else paintTag(el);
+    });
     document.querySelectorAll<HTMLElement>(".blk-map[data-map-point]").forEach((el) => {
       if (el.dataset.mbInit) return;
       el.dataset.mbInit = "1";
@@ -197,7 +261,9 @@
           for (const en of entries)
             if (en.isIntersecting) {
               io?.unobserve(en.target);
-              paintStatic(en.target as HTMLElement);
+              const el = en.target as HTMLElement;
+              if (el.dataset.mapTag) paintTag(el);
+              else paintStatic(el);
             }
         },
         { rootMargin: "200px" },
