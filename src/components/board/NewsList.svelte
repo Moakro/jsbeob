@@ -218,9 +218,9 @@
   li + li {
     border-top: 1px solid var(--color-rule);
   }
-  /* 일정 탭: 임박한 일정과 끝난 일정 사이 구분선 하나 — 서재 도서 상자(LibPager)의 법종교/나머지 도서 구분과 같은 선 */
+  /* 일정 탭: 임박한 일정과 끝난 일정 사이 구분선 하나 — 줄 구분선과 확실히 다르게 섹션 제목 아래 선(.section-head)과 같은 2px 진한 선 */
   li.split {
-    border-top-color: var(--color-faint);
+    border-top: 2px solid var(--color-ink);
   }
   li button {
     display: flex;
