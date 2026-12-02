@@ -493,6 +493,17 @@ try {
     else check(`${label}: 페이지 없는 장소 B → 장소 화면 404, 옆 목록에 없음`, b.status === 404 && !intro.html.includes(`data-title="시험장소B ${stamp}"`), `${b.status}`);
     check(`${label}: 테마에 없는 장소 키 → 404`, (await site(`${href}${pD}/`)).status === 404);
   }
+  // 장소 단독 페이지도 자료실 틀(ArchiveFrame) — 탭 줄 '장소' 켜짐, 옆 목록 = 장소 탭 목록(테마 줄 → 구분선 → 장소), 지금 장소 강조
+  const plHref = `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/`;
+  const solo = await site(plHref);
+  const tabOn = (h) => /<a href="\/archive\/places\/"[^>]*aria-current="page"/.test(h.replace(/ data-astro[^ >]*/g, ""));
+  check(
+    "장소 단독 페이지: 자료실 탭 줄('장소' 켜짐) · 옆 목록 = 장소 탭 목록(테마 줄 포함, 구분선) · 지금 장소 강조 · 이전/다음",
+    solo.status === 200 && tabOn(solo.html) && cur(solo.html) === `장소자료A ${stamp}` && solo.html.includes(`data-title="${themes.find((t) => t.key === `시험테마-${stamp}`)?.post?.title}"`) && solo.html.includes("data-sep") && solo.html.includes("data-doc-pager"),
+    `${solo.status} tab=${tabOn(solo.html)} cur=${cur(solo.html)}`,
+  );
+  const inTheme = await site(`/archive/places/${encodeURIComponent(`시험테마-${stamp}`)}/${pA}/`);
+  check("같은 장소라도 테마 안에서는 옆 목록 = 테마 소개 + 장소들(장소 탭 목록 아님)", tabOn(inTheme.html) && cur(inTheme.html) === `시험장소A ${stamp}` && !inTheme.html.includes("data-sep"));
   check("기타 자료 목록에서 테마 소개 글 빠짐", !(((await call("/api/library/posts?category=etc&limit=50")).data.items ?? []).some((p) => p.id === pEtc)));
   const old = await site(`/archive/etc/${pEtc}/`);
   check("예전 주소 /archive/etc/<글>/ → 301 테마 주소", old.status === 301 && (old.loc ?? "").endsWith(`/archive/places/${encodeURIComponent(`시험테마2-${stamp}`)}/`), `${old.status} ${old.loc}`);

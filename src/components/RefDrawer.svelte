@@ -29,7 +29,7 @@
   /** refs(자료) | feed(피드) | list(페이지 목록) */
   let tab = $state<"refs" | "feed" | "list">("refs");
   /** group: 묶음 제목(앞 항목과 다르면 제목 줄), draft: 비공개 배지 글자 — SideList 의 data-* 를 그대로 옮긴다 (2026-11-20) */
-  let pageList = $state<{ title: string; sub: string; href: string; on: boolean; group: string; draft: string }[]>([]);
+  let pageList = $state<{ title: string; sub: string; href: string; on: boolean; group: string; draft: string; sep: boolean }[]>([]);
   let pageListLabel = $state("목록");
   let narrow = $state(false);
   /** 페이지 목록 탭은 좁은 화면에서만(넓으면 옆에 목록이 있다) */
@@ -804,6 +804,7 @@
         on: a.classList.contains("on"),
         group: a.dataset.group ?? "",
         draft: a.dataset.draft ?? "",
+        sep: a.dataset.sep !== undefined,
       }));
     }
     const mqNarrow = window.matchMedia("(max-width: 860px)");
@@ -1072,7 +1073,7 @@
             {#if it.group && it.group !== pageList[i - 1]?.group}
               <li class="grp" aria-hidden="true">{it.group}</li>
             {/if}
-            <li>
+            <li class:sep={it.sep}>
               <a href={it.href} data-direct="" aria-current={it.on ? "page" : undefined} class:on={it.on}>
                 <span class="t">{it.title}</span>
                 {#if it.sub}<span class="sub">{it.sub}</span>{/if}
@@ -1258,6 +1259,10 @@
   }
   .sd-pagelist li + li {
     border-top: 1px solid var(--color-rule);
+  }
+  /* 묶음 사이 구분선 — 옆 목록(SideList)의 sep 과 같게 */
+  .sd-pagelist li.sep {
+    border-top-color: var(--color-faint);
   }
   .sd-pagelist .grp {
     padding: 9px 12px 5px;

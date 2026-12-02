@@ -1,14 +1,11 @@
 ---
-import Base from "../../../../layouts/Base.astro";
 import { articleHref, chapterHref, getArticle, listLibraryCategories } from "../../../../lib/content";
 import { chapterKey } from "../../../../lib/library";
 import AdminEditLink from "../../../../components/content/AdminEditLink.astro";
-import ArchiveTabs from "../../../../components/content/ArchiveTabs.astro";
-import DocPager from "../../../../components/content/DocPager.astro";
+import ArchiveFrame from "../../../../components/content/ArchiveFrame.astro";
 import PageTitle from "../../../../components/content/PageTitle.astro";
 import PreviewNotice from "../../../../components/content/PreviewNotice.astro";
 import Prose from "../../../../components/content/Prose.astro";
-import SideList from "../../../../components/content/SideList.astro";
 export const prerender = false;
 const notFound = () =>
   new Response("페이지를 찾을 수 없습니다.", {
@@ -47,15 +44,17 @@ const bookHref = articleHref(key, bookSlug) + q;
 const pos = { at: at + 1, total: toc.length, pct: toc.length ? Math.round(((at + 1) / toc.length) * 100) : 0 };
 ---
 
-<Base
+<ArchiveFrame
   title={`${book.title} — ${entry.title}`}
   description={entry.summary ?? `${book.title} ${entry.title}`}
-  tight
+  current={cat.key}
+  categories={categories}
+  side={toc}
+  sideLabel={`${book.title} 차례`}
+  sideHead={{ title: book.title, hanja: book.title_hanja, href: bookHref }}
+  prev={prev}
+  next={next}
 >
-  {" "}
-  <ArchiveTabs current={cat.key} categories={categories} />
-  <div class="doc-split">
-    <div class="doc-main">
       <PageTitle
         title={entry.title}
         hanja={entry.title_hanja}
@@ -86,11 +85,7 @@ const pos = { at: at + 1, total: toc.length, pct: toc.length ? Math.round(((at +
           )}
         </nav>
       </article>
-    </div>
-    <SideList label={`${book.title} 차례`} items={toc} head={{ title: book.title, hanja: book.title_hanja, href: bookHref }} />
-  </div>
-  <DocPager prev={prev} next={next} />{" "}
-</Base>
+</ArchiveFrame>
 
 <!-- 이어 읽기 기록 + 지금 읽는 절 표시 (2026-11-21) -->
 <script is:inline define:vars={{ bookSlug, chapSlug: entry.slug, chapTitle: entry.title, chapHref: chapterHref(key, bookSlug, entry.slug) }}>

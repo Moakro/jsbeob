@@ -1,6 +1,7 @@
 ---
 import DraftBadge from "./DraftBadge.astro";
 // items[].group: 앞 항목과 다르면 그 앞에 묶음 제목 줄을 넣는다(소개 전체 목록, 2026-11-20). draftLabel: 배지 글자.
+// sep: 그 줄 위에 구분선(묶음 이름 없이 나눌 때 — 자료실 장소 목록, 2026-12-02)
 // head: 목록 맨 위의 머리 줄 {title, hanja, href} — 책 차례에서 책 이름·책 메인 링크 (2026-11-21)
 const { label, items, draftLabel, head = null } = Astro.props;
 ---
@@ -18,7 +19,7 @@ const { label, items, draftLabel, head = null } = Astro.props;
     {items.map((s, i) => (
       <>
       {s.group && s.group !== items[i - 1]?.group && <li class="grp" aria-hidden="true">{s.group}</li>}
-      <li>
+      <li class:list={[{ sep: s.sep && i > 0 }]}>
         {" "}
         <a
           href={s.href}
@@ -27,6 +28,7 @@ const { label, items, draftLabel, head = null } = Astro.props;
           data-title={s.title}
           data-sub={s.sub ?? s.hanja ?? ""}
           data-group={s.group ?? void 0}
+          data-sep={s.sep && i > 0 ? "" : void 0}
           data-draft={s.draft ? (draftLabel ?? "작성 중") : void 0}
         >
           {" "}
@@ -76,6 +78,10 @@ const { label, items, draftLabel, head = null } = Astro.props;
   }
   .list li + li {
     border-top: 1px solid var(--color-rule);
+  }
+  /* 묶음 사이 구분선 — 자료실 장소 탭(LibRows 묶음 사이 선)과 같은 색 */
+  .list li.sep {
+    border-top-color: var(--color-faint);
   }
   .list .head a {
     background: var(--color-surface-2);

@@ -1,6 +1,6 @@
 // 자료실 목록 행 — 문서형(article) 카테고리와 게시물형(post) 카테고리를 같은 행 모양으로 만든다.
 // 복원(2026-11-01): 배포본 서버 청크(library-rows_*.mjs)의 프로젝트 코드.
-import { listArticles, listLibraryPosts } from "./content";
+import { listArticles, listLibraryPosts, listPlaceIndex, listThemes } from "./content";
 import { articleHref, libPostHref, sortForCategory } from "./library";
 
 export interface LibRow {
@@ -46,6 +46,27 @@ export const themeRow = (t: any): LibRow => ({
   title: t.post.title,
   marker: { color: t.color, icon: t.icon },
 });
+
+/**
+ * 자료실 '장소' 탭 목록 — 맨 위 묶음 = 지도 테마, 그 아래 장소(지도 테마 순서 묶음). 묶음 사이는 구분선.
+ * '장소' 탭(places/index)과 장소 단독 페이지의 옆 목록이 같이 쓴다 (2026-12-02).
+ */
+export async function placeTabGroups(request: Request) {
+  const [items, themes] = await Promise.all([listPlaceIndex(request), listThemes(request)]);
+  const groups: { key: string; rows: LibRow[] }[] = themes.length ? [{ key: "theme:", rows: themes.map(themeRow) }] : [];
+  for (const p of items) {
+    const row = placeRow(p);
+    const last = groups[groups.length - 1];
+    if (last && last.key === (p.group ?? "")) last.rows.push(row);
+    else groups.push({ key: p.group ?? "", rows: [row] });
+  }
+  return { groups, themes, places: items };
+}
+/** 장소 탭 목록 → 옆 목록(SideList) 항목 — 묶음 첫 줄에 sep(구분선) */
+export const placeSideItems = (groups: { key: string; rows: LibRow[] }[], onHref: string | null) =>
+  groups.flatMap((g, gi) =>
+    g.rows.map((r, i) => ({ key: r.key, title: r.title, hanja: r.hanja, href: r.href, on: r.href === onHref, draft: r.draft, sep: gi > 0 && i === 0 })),
+  );
 
 const fromArticle = (a: any, extra: Partial<LibRow> = {}): LibRow => ({
   key: a.id,
