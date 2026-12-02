@@ -4,7 +4,7 @@
 import { BOARD_LABEL, OFFICIAL_AUTHOR, PRIVATE_BOARDS_SQL, getBoard } from "./boards";
 import { isArticleCategory } from "./library";
 import { formatPhone } from "../src/lib/phone";
-import { BlockError, DOC_MARKER, MEMBER_KEY_RE, allMediaIds, blocksForEditor, blocksFromLegacy, imageItems, loadRenderCtx, loadTargetBlocks, normalizeBlocks, parseStoredBlocks, plainFromBlocks, pointStyles, markerSpan, REF_KINDS, refHref, refsOf, renderBlocks, resolveBlocks, s, stripWiki } from "./blocks";
+import { THEME_KEY_SQL, themeHref, BlockError, DOC_MARKER, MEMBER_KEY_RE, allMediaIds, blocksForEditor, blocksFromLegacy, imageItems, loadRenderCtx, loadTargetBlocks, normalizeBlocks, parseStoredBlocks, plainFromBlocks, pointStyles, markerSpan, REF_KINDS, refHref, refsOf, renderBlocks, resolveBlocks, s, stripWiki } from "./blocks";
 
 const ARTICLE_KINDS = {
   about: ["person", "doctrine", "history", "org", "branches", "anthem", "directions", "overview"],
@@ -99,6 +99,7 @@ async function routeContent(req, env, path, ctx) {
     if (path === "/api/content/backlinks" && m === "GET") return publicBacklinks(req, env);
     if (path === "/api/content/card" && m === "GET") return publicCard(req, env, ctx);
     if (path === "/api/content/theme-points" && m === "GET") return publicThemePoints(req, env);
+    if (path === "/api/content/themes" && m === "GET") return publicThemes(env);
     if (path === "/api/content/imageblocks" && m === "GET") return publicImageBlocks(req, env);
     if (path === "/api/content/home-tiles" && m === "GET") return listHomeTiles(env, false);
     if (path === "/api/content/home-hero" && m === "GET") return getHomeHero(env);
@@ -1485,10 +1486,10 @@ async function publicSearch(req, env) {
   }
   if (kinds.has("post")) {
     const rs = await env.DB.prepare(
-      `SELECT p.id, p.board, p.category, p.title, bd.label AS board_label FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.status='published' AND p.is_private = 0 AND p.board NOT IN (${PRIVATE_BOARDS_SQL}) AND p.title LIKE ? ORDER BY p.created_at DESC LIMIT ?`
+      `SELECT p.id, p.board, p.category, p.title, bd.label AS board_label, ${THEME_KEY_SQL("p")} FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.status='published' AND p.is_private = 0 AND p.board NOT IN (${PRIVATE_BOARDS_SQL}) AND p.title LIKE ? ORDER BY p.created_at DESC LIMIT ?`
     ).bind(like, limit).all();
     for (const r of rs.results ?? []) {
-      items.push({ kind: "post", id: r.id, title: r.title, label: r.board_label ?? BOARD_LABELS[r.board] ?? "게시글", href: refHref("post", r) });
+      items.push({ kind: "post", id: r.id, title: r.title, label: r.theme_key ? "장소" : r.board_label ?? BOARD_LABELS[r.board] ?? "게시글", href: refHref("post", r) });
     }
   }
   return json({ items });
@@ -1546,13 +1547,14 @@ async function publicFind(req, env) {
     push({ title: r.name, hanja: r.name_hanja, label: r.kind === "jeongak" ? "전각" : "장소", href: refHref("place", r), rank: 2 }, [r.name, r.name_hanja], r.summary, r.body_blocks, r.body_md, r.refs);
   }
   const po = await env.DB.prepare(
-    `SELECT p.id, p.board, p.category, p.title, p.body_blocks, p.body_md, ${refTitles("post", "p")} AS refs
+    `SELECT p.id, p.board, p.category, p.title, p.body_blocks, p.body_md, ${refTitles("post", "p")} AS refs, ${THEME_KEY_SQL("p")}
        FROM posts p
       WHERE p.status='published' AND p.board='etc' AND ${where(`p.title || ' ' || COALESCE(p.body_blocks, p.body_md) || ' ' || ${refTitles("post", "p")}`)}
       ORDER BY p.created_at DESC LIMIT ?`
   ).bind(...likes, LIMIT).all();
   for (const r of po.results ?? []) {
-    push({ title: r.title, hanja: null, label: `자료실 · ${catLabel.get(r.category) ?? "기타 자료"}`, href: refHref("post", r), rank: 4 }, [r.title], null, r.body_blocks, r.body_md, r.refs);
+    // 지도 테마 소개 글은 자료실 '장소' 탭 소속 (2026-12-02)
+    push({ title: r.title, hanja: null, label: r.theme_key ? "자료실 · 장소" : `자료실 · ${catLabel.get(r.category) ?? "기타 자료"}`, href: refHref("post", r), rank: 4 }, [r.title], null, r.body_blocks, r.body_md, r.refs);
   }
   // 도생광장 글(오리알터·소식 등 공개 게시판) — 비공개·회원 전용 게시판과 글마다 비공개 글은 뺀다 (2026-11-21)
   const cm = await env.DB.prepare(
@@ -1771,7 +1773,7 @@ async function publicCard(req, env, ctx) {
 }
 async function postCard(env, id) {
   const r = await env.DB.prepare(
-    `SELECT p.id, p.board, p.category, p.title, p.body_html, p.body_blocks, p.created_at, u.display_name AS author, bd.label AS board_label
+    `SELECT p.id, p.board, p.category, p.title, p.body_html, p.body_blocks, p.created_at, u.display_name AS author, bd.label AS board_label, ${THEME_KEY_SQL("p")}
        FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN boards bd ON bd.key = p.board WHERE p.id=? AND p.status='published' AND p.is_private = 0 AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`
   ).bind(id).first();
   if (!r) return null;
@@ -1799,36 +1801,14 @@ async function themeCard(env, vis, id) {
   const base = await postCard(env, id);
   if (!base) return json({ error: "not found" }, 404);
   const card = { ...base, kind: "theme" };
-  const tag = await env.DB.prepare(
-    "SELECT id FROM tags WHERE theme_post_id=? AND on_map=1 AND status='active' ORDER BY sort_order, name LIMIT 1"
-  ).bind(id).first();
-  const pts = tag ? (await env.DB.prepare(
-    `${POINT_SELECT.replace("SELECT ", "SELECT tl.label AS tl_label, tl.ref_kind AS tl_ref_kind, tl.ref_id AS tl_ref_id, ")} JOIN tag_links tl ON tl.tag_id=? AND tl.owner_type='point' AND tl.owner_id=mp.id
-      WHERE mp.status='published' ORDER BY tl.sort_order, mp.name`
-  ).bind(tag.id).all()).results ?? [] : [];
+  const pts = await themeTagPoints(env, id);
   const e = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const parts = [`<section class="theme-part">${base.body_html}</section>`];
   if (pts.length) {
-    const rowOf = new Map();
-    const load = async (type, oid) => {
-      const k = `${type}:${oid}`;
-      if (!rowOf.has(k)) {
-        let r = null;
-        if (type === "post") {
-          const c = await postCard(env, oid);
-          r = c ? { title: c.title, summary: null, _html: c.body_html } : null;
-        } else {
-          r = await env.DB.prepare(`SELECT * FROM ${type === "article" ? "articles" : "places"} WHERE id=? AND ${visSql(vis)}`).bind(oid).first();
-        }
-        rowOf.set(k, r ? { ...r, _type: type } : null);
-      }
-      return rowOf.get(k);
-    };
+    const load = themeRowLoader(env, vis);
     const styles = await pointStyles(env.DB, pts.map((p) => p.id));
     for (const p of pts) {
-      let row = null;
-      if (REF_KINDS.has(p.tl_ref_kind) && p.tl_ref_id) row = await load(p.tl_ref_kind, p.tl_ref_id);
-      if (!row && p.place_id) row = await load("place", p.place_id);
+      const row = await themePointRow(p, load);
       const st = styles.get(p.id) ?? DOC_MARKER;
       const title = p.tl_label || (row ? row._type === "place" ? row.name : row.title : p.name);
       const summary = row ? row.summary : p.summary;
@@ -1847,43 +1827,83 @@ async function themeCard(env, vis, id) {
 async function publicThemePoints(req, env) {
   const id = new URL(req.url).searchParams.get("post") ?? "";
   if (!id || id.length > 64) return json({ error: "invalid" }, 400);
-  const tag = await env.DB.prepare(
-    `SELECT t.id FROM tags t JOIN posts po ON po.id=t.theme_post_id
-      WHERE t.theme_post_id=? AND t.on_map=1 AND t.status='active'
-        AND po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})
-      ORDER BY t.sort_order, t.name LIMIT 1`
+  const post = await env.DB.prepare(
+    `SELECT id FROM posts po WHERE po.id=? AND po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})`
   ).bind(id).first();
-  if (!tag) return json({ points: [] });
-  const pts = (await env.DB.prepare(
-    `${POINT_SELECT.replace("SELECT ", "SELECT tl.label AS tl_label, tl.ref_kind AS tl_ref_kind, tl.ref_id AS tl_ref_id, ")} JOIN tag_links tl ON tl.tag_id=? AND tl.owner_type='point' AND tl.owner_id=mp.id
-      WHERE mp.status='published' AND mp.lat IS NOT NULL AND mp.lng IS NOT NULL ORDER BY tl.sort_order, mp.name`
-  ).bind(tag.id).all()).results ?? [];
+  if (!post) return json({ points: [] });
+  const pts = await themeTagPoints(env, id);
   const styles = await pointStyles(env.DB, pts.map((p) => p.id));
-  const page = async (kind, oid) => {
-    if (kind === "article") {
-      const r = await env.DB.prepare(
-        `SELECT a.id, a.section, a.kind, a.slug, a.title, b.slug AS book_slug FROM articles a LEFT JOIN articles b ON b.id = a.parent_id
-          WHERE a.id=? AND a.status='published'`
-      ).bind(oid).first();
-      return r ? { title: r.title, href: refHref("article", r) } : null;
-    }
-    if (kind === "place") {
-      const r = await env.DB.prepare("SELECT kind, slug, name FROM places WHERE id=? AND status='published'").bind(oid).first();
-      return r ? { title: r.name, href: refHref("place", r) } : null;
-    }
-    const c = await postCard(env, oid);
-    return c ? { title: c.title, href: c.href } : null;
-  };
+  const load = themeRowLoader(env, "public");
   const points = [];
   for (const p of pts) {
-    let pg = REF_KINDS.has(p.tl_ref_kind) && p.tl_ref_id ? await page(p.tl_ref_kind, p.tl_ref_id) : null;
-    if (!pg && p.place_id) pg = await page("place", p.place_id);
+    const row = await themePointRow(p, load);
     // 지도 마커와 같은 모양 — 문서 아이콘이면 흰 바탕
     const st0 = styles.get(p.id);
     const st = st0 && st0.icon !== "doc" ? st0 : DOC_MARKER;
-    points.push({ id: p.id, name: p.tl_label || p.name, color: st.color, icon: st.icon, href: pg?.href ?? null });
+    points.push({ id: p.id, name: p.tl_label || p.name, color: st.color, icon: st.icon, href: row?._href ?? null });
   }
   return json({ points });
+}
+/** 지도 테마 목록(2026-12-02) — 소개 글이 지정된 지도 표시 태그마다 하나(같은 글을 여러 태그가 쓰면 첫 태그, themeTagPoints 와 같은 순서).
+ *  테마 틀(자료실 '장소' 탭 아래 /archive/places/<key>/)·장소 탭 목록·사이트맵·예전 글 주소 넘김이 쓴다. key = 태그 slug */
+async function publicThemes(env) {
+  const rs = (await env.DB.prepare(
+    `SELECT t.slug, t.name, t.color, t.icon, po.id AS post_id, po.board AS post_board, po.title AS post_title, po.updated_at
+       FROM tags t JOIN posts po ON po.id=t.theme_post_id
+      WHERE t.on_map=1 AND t.status='active'
+        AND po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})
+      ORDER BY t.sort_order, t.name`
+  ).all()).results ?? [];
+  const seen = new Set();
+  const themes = [];
+  for (const r of rs) {
+    if (seen.has(r.post_id)) continue;
+    seen.add(r.post_id);
+    themes.push({ key: r.slug, name: r.name, color: r.color, icon: r.icon, post: { id: r.post_id, board: r.post_board, title: r.post_title }, updated_at: r.updated_at, href: themeHref(r.slug) });
+  }
+  return json({ themes });
+}
+/** 지도 테마의 장소들 — 서랍 테마(themeCard)와 테마 소개 글 페이지(publicThemePoints)가 같이 쓴다(2026-12-02, 둘이 어긋나지 않게 한 곳에서).
+ *  테마 = 이 글을 소개 글로 쓰는 지도 표시 태그(tags.theme_post_id, 여럿이면 첫 태그), 순서 = tag_links.sort_order(= 지도 마커 번호).
+ *  지도(publicListPoints)의 태그 members 와 같은 조건(공개된 지도 장소, 좌표 조건 없음). */
+async function themeTagPoints(env, postId) {
+  const tag = await env.DB.prepare(
+    "SELECT id FROM tags WHERE theme_post_id=? AND on_map=1 AND status='active' ORDER BY sort_order, name LIMIT 1"
+  ).bind(postId).first();
+  if (!tag) return [];
+  return (await env.DB.prepare(
+    `${POINT_SELECT.replace("SELECT ", "SELECT tl.label AS tl_label, tl.ref_kind AS tl_ref_kind, tl.ref_id AS tl_ref_id, ")} JOIN tag_links tl ON tl.tag_id=? AND tl.owner_type='point' AND tl.owner_id=mp.id
+      WHERE mp.status='published' ORDER BY tl.sort_order, mp.name`
+  ).bind(tag.id).all()).results ?? [];
+}
+/** 테마 장소 자리의 페이지 행 읽기(같은 요청 안에서 한 번씩) — _type, _href(페이지 주소), 글은 _html(그린 본문) */
+function themeRowLoader(env, vis) {
+  const rowOf = new Map();
+  return async (type, oid) => {
+    const k = `${type}:${oid}`;
+    if (!rowOf.has(k)) {
+      let r = null;
+      if (type === "post") {
+        const c = await postCard(env, oid);
+        r = c ? { title: c.title, summary: null, _html: c.body_html, _href: c.href } : null;
+      } else {
+        r = await env.DB.prepare(`SELECT * FROM ${type === "article" ? "articles" : "places"} WHERE id=? AND ${visSql(vis)}`).bind(oid).first();
+        if (r && type === "article") {
+          const book = r.parent_id ? await env.DB.prepare("SELECT slug FROM articles WHERE id=?").bind(r.parent_id).first() : null;
+          r = { ...r, _href: refHref("article", { ...r, book_slug: book?.slug ?? null }) };
+        } else if (r) r = { ...r, _href: refHref("place", r) };
+      }
+      rowOf.set(k, r ? { ...r, _type: type } : null);
+    }
+    return rowOf.get(k);
+  };
+}
+/** 장소 자리의 페이지 = 이 테마 연결의 덮어쓰기(tag_links.ref_kind/ref_id) > 지도 장소에 연결된 장소 자료(place_id) */
+async function themePointRow(p, load) {
+  let row = null;
+  if (REF_KINDS.has(p.tl_ref_kind) && p.tl_ref_id) row = await load(p.tl_ref_kind, p.tl_ref_id);
+  if (!row && p.place_id) row = await load("place", p.place_id);
+  return row;
 }
 async function publicImageBlocks(req, env) {
   const url = new URL(req.url);

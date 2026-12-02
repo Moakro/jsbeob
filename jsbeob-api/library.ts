@@ -122,6 +122,7 @@ async function listLibraryPosts(req, db) {
        FROM posts p LEFT JOIN series s ON s.id = p.series_id
        WHERE p.board = ? AND p.category = ? AND p.status = 'published'
          ${before ? "AND p.created_at < ?" : ""}
+         AND NOT EXISTS (SELECT 1 FROM tags t WHERE t.theme_post_id = p.id AND t.on_map = 1 AND t.status = 'active') -- 지도 테마 소개 글은 '장소' 탭 소속 (2026-12-02)
          AND (p.series_id IS NULL OR NOT EXISTS (
                SELECT 1 FROM posts q
                WHERE q.series_id = p.series_id AND q.status = 'published' AND q.created_at > p.created_at))

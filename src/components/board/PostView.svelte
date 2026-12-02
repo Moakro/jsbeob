@@ -15,6 +15,7 @@
     crumbs = true,
     series = null,
     themePoints = [],
+    themeCurrent = null,
   }: {
     id: string;
     board: string;
@@ -22,6 +23,8 @@
     series?: { title: string; items: { id: string; title: string; href: string; on?: boolean }[] } | null;
     /** 지도 테마 소개 글이면 그 테마의 장소들 — 본문 아래에 서랍 테마 첫 쪽과 같은 목록으로 (2026-12-02) */
     themePoints?: { id: string; name: string; color: string; icon: string; href: string | null }[];
+    /** 테마 안 장소 화면에서 이 글이 그 장소 페이지일 때 — 목록에서 그 장소 줄 강조 */
+    themeCurrent?: string | null;
   } = $props();
   const meta = BOARDS[board];
 
@@ -310,7 +313,7 @@
     {/if}
 
     {#if themePoints.length}
-      <ThemeRows points={themePoints} />
+      <ThemeRows points={themePoints} current={themeCurrent} />
     {/if}
 
     {#if series && series.items.length}

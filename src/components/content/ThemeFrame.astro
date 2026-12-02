@@ -1,0 +1,21 @@
+---
+// 지도 테마 틀 (2026-12-02) — 자료실 탭 줄('장소' 켜짐) + 가운데 본문(slot) + 옆 목록(소개·장소들) + 모바일 아래 막대 ‹ ›.
+// 소개 화면(archive/places/[slug].astro)과 장소 화면(archive/places/[slug]/[point].astro)이 같이 쓴다.
+import Base from "../../layouts/Base.astro";
+import ArchiveTabs from "./ArchiveTabs.astro";
+import DocPager from "./DocPager.astro";
+import SideList from "./SideList.astro";
+const { title, description, categories, side, prev, next } = Astro.props;
+---
+
+<Base title={title} description={description} tight>
+  {" "}
+  <ArchiveTabs current="places" categories={categories} />
+  <div class="doc-split">
+    <div class="doc-main">
+      <slot />
+    </div>
+    <SideList label="장소 목록" items={side} />
+  </div>
+  <DocPager prev={prev} next={next} />
+</Base>

@@ -2,13 +2,18 @@
 // 자료실 '장소' 탭 (2026-12-02 오너 결정·정정) — 법종교 밖 장소 페이지만(전각은 상단 '전각' 메뉴) 지도 테마(태그) 순서로.
 // 묶음 사이는 구분선만(자료실 첫 화면 도서 목록의 법종교/나머지 구분과 같은 선). 비공개는 관리자에게만 배지로.
 import Base from "../../../layouts/Base.astro";
-import { listLibraryCategories, listPlaceIndex } from "../../../lib/content";
+import { listLibraryCategories, listPlaceIndex, listThemes } from "../../../lib/content";
 import ArchiveTabs from "../../../components/content/ArchiveTabs.astro";
 import LibRows from "../../../components/content/LibRows.astro";
-import { placeRow } from "../../../lib/library-rows";
+import { placeRow, themeRow } from "../../../lib/library-rows";
 export const prerender = false;
-const [categories, items] = await Promise.all([listLibraryCategories(Astro.request), listPlaceIndex(Astro.request)]);
-const groups = [];
+const [categories, items, themes] = await Promise.all([
+  listLibraryCategories(Astro.request),
+  listPlaceIndex(Astro.request),
+  listThemes(Astro.request),
+]);
+// 맨 위 묶음 = 지도 테마(소개 글이 지정된 태그마다 한 줄, 누르면 테마 틀 — 2026-12-02), 그 아래 구분선, 장소
+const groups = themes.length ? [{ key: "theme:", rows: themes.map(themeRow) }] : [];
 for (const p of items) {
   const row = placeRow(p);
   const last = groups[groups.length - 1];

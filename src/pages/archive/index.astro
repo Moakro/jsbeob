@@ -1,7 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
-import { catHref, listArticles, listLibraryCategories, listPlaceIndex } from "../../lib/content";
-import { articleRows, placeRow, postRows } from "../../lib/library-rows";
+import { catHref, listArticles, listLibraryCategories, listPlaceIndex, listThemes } from "../../lib/content";
+import { articleRows, placeRow, postRows, themeRow } from "../../lib/library-rows";
 import AdminEditLink from "../../components/content/AdminEditLink.astro";
 import ArchiveFeatured from "../../components/content/ArchiveFeatured.astro";
 import ArchiveTabs from "../../components/content/ArchiveTabs.astro";
@@ -16,10 +16,11 @@ const POST_SCAN = 30;
 const PLACE_RECENT = 10;
 const want = Astro.url.searchParams.get("cat");
 if (want) return Astro.redirect(catHref(want), 301);
-const [categories, library, placeItems] = await Promise.all([
+const [categories, library, placeItems, themes] = await Promise.all([
   listLibraryCategories(Astro.request),
   listArticles(Astro.request, "library"),
   listPlaceIndex(Astro.request),
+  listThemes(Astro.request),
 ]);
 const sections = await Promise.all(
   categories.map(async (c) => {
@@ -37,11 +38,14 @@ const isSide = (s) => s.cat.place === "side";
 const mains = sections.filter((s) => !isSide(s) && (s.rows.length > 0 || s.series.length > 0));
 const sides = sections.filter(isSide);
 const featured = sections.flatMap((s) => s.featured);
-// 장소 상자 (2026-12-02 오너 결정) — '장소' 탭과 같은 장소, 최근 등록순 최대 10개. 개수는 전체 장소 수
-const placeRecent = [...placeItems]
-  .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
-  .slice(0, PLACE_RECENT)
-  .map(placeRow);
+// 장소 상자 (2026-12-02 오너 결정) — '장소' 탭과 같은 규칙: 맨 위 지도 테마, 그 아래 장소 최근 등록순 최대 10개. 개수는 테마 + 전체 장소 수
+const placeRecent = [
+  ...themes.map(themeRow),
+  ...[...placeItems]
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
+    .slice(0, PLACE_RECENT)
+    .map(placeRow),
+];
 ---
 
 <Base title="자료실" description="증산법종교 경전·도서·주문과 자료" tight>
@@ -71,7 +75,7 @@ const placeRecent = [...placeItems]
         <section class="lib-sec" aria-labelledby="sec-places">
           <h2 id="sec-places">
             {" "}
-            <a href="/archive/places/">장소</a> <span class="n">{placeItems.length}</span>{" "}
+            <a href="/archive/places/">장소</a> <span class="n">{themes.length + placeItems.length}</span>{" "}
             <a class="more" href="/archive/places/">
               전체 보기 ›
             </a>{" "}

@@ -38,6 +38,15 @@ export const placeRow = (p: any): LibRow => ({
   marker: { color: p.color, icon: p.icon },
 });
 
+/** 지도 테마 줄 — 장소 탭·'전체' 탭 장소 상자 맨 위. 지도 테마 버튼과 같은 색·아이콘, 이름은 소개 글 제목(누르면 그 글이 열린다) (2026-12-02) */
+export const themeRow = (t: any): LibRow => ({
+  key: `theme:${t.key}`,
+  id: t.post.id,
+  href: t.href,
+  title: t.post.title,
+  marker: { color: t.color, icon: t.icon },
+});
+
 const fromArticle = (a: any, extra: Partial<LibRow> = {}): LibRow => ({
   key: a.id,
   id: a.id,

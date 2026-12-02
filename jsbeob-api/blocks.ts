@@ -370,6 +370,11 @@ export function chapterPath(kind, bookSlug, chapSlug) {
   const short = chapSlug.startsWith(`${bookSlug}-`) && chapSlug.length > bookSlug.length + 1 ? chapSlug.slice(bookSlug.length + 1) : chapSlug;
   return `/archive/${encodeURIComponent(kind)}/${encodeURIComponent(bookSlug)}/${encodeURIComponent(short)}/`;
 }
+/** 지도 테마 소개 글의 테마 키(tags.slug) — 이 칸이 있는 글은 자료실 '장소' 탭 아래 테마 주소로 (2026-12-02).
+ *  테마 = 이 글을 소개 글로 쓰는 지도 표시 태그, 여럿이면 첫 태그(API themeTagPoints 와 같은 순서) */
+export const THEME_KEY_SQL = (alias) =>
+  `(SELECT t.slug FROM tags t WHERE t.theme_post_id=${alias}.id AND t.on_map=1 AND t.status='active' ORDER BY t.sort_order, t.name LIMIT 1) AS theme_key`;
+export const themeHref = (key) => `/archive/places/${encodeURIComponent(key)}/`;
 export function refHref(kind, r) {
   if (kind === "article") {
     if (r.section === "library" && r.book_slug) return chapterPath(r.kind, r.book_slug, r.slug);
@@ -378,6 +383,7 @@ export function refHref(kind, r) {
   if (kind === "place") {
     return r.kind === "jeongak" ? `/jeongak/${encodeURIComponent(r.slug)}/` : `/archive/places/${encodeURIComponent(r.slug)}/`;
   }
+  if (r.theme_key) return themeHref(r.theme_key);
   if (r.board === "etc") return `/archive/${encodeURIComponent(r.category || "etc")}/${r.id}/`;
   return `/community/${r.board}/${r.id}/`;
 }
@@ -452,7 +458,7 @@ export async function loadRenderCtx(db, blocks, urlFor) {
   }
   const po = byKind("post");
   if (po.length) {
-    const rs = await db.prepare(`SELECT p.id, p.board, p.category, p.title, p.status, p.is_private, bd.label AS board_label FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.id IN (${po.map(() => "?").join(",")}) AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`).bind(...po).all();
+    const rs = await db.prepare(`SELECT p.id, p.board, p.category, p.title, p.status, p.is_private, bd.label AS board_label, ${THEME_KEY_SQL("p")} FROM posts p LEFT JOIN boards bd ON bd.key = p.board WHERE p.id IN (${po.map(() => "?").join(",")}) AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`).bind(...po).all();
     for (const r of rs.results ?? []) {
       ctx.refs.set(`post:${r.id}`, { title: r.title, href: refHref("post", r), kindLabel: r.board_label ?? BOARD_LABEL[r.board] ?? "게시글", visible: r.status === "published" && !r.is_private });
     }

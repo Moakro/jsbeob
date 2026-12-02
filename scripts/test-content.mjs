@@ -9,7 +9,8 @@
 //     공개/비공개(draft) 노출, 책·장 본문 조회, 장은 책 상태를 따름
 //  4) 지도: map-points·태그(테마)·카드 API — 태그의 장소 순서·구분선(sep_before)·테마 글(theme_post), 4대성지 같은 기존 태그 응답 모양,
 //     테마 묶음 카드(kind=theme: 테마 소개 + 장소 페이지들을 테마 순서대로, 테마 연결 덮어쓰기(이름·페이지) > 연결된 장소 자료, 주석 번호는 페이지마다),
-//     테마 연결 덮어쓰기(tag_links.label·ref_kind/ref_id)의 map-points names·pages 와 태그 저장 때 유지
+//     테마 연결 덮어쓰기(tag_links.label·ref_kind/ref_id)의 map-points names·pages 와 태그 저장 때 유지,
+//     테마 틀(자료실 장소 탭 아래 소개·장소 화면 — 시험 테마 두 개가 같은 틀, 기타 자료 목록 제외, 예전 주소 넘김)
 //  5) 비회원 페이지 캐시: 쓰기 요청 뒤 콘텐츠 버전을 올리는 규칙(src/lib/page-cache.ts changesContent·isCacheable)
 //     — astro dev 에서는 페이지 캐시가 꺼져 있어 실제 HIT/MISS 는 여기서 보지 않는다(jsbeob-local-prod-verify 로 확인)
 // 로컬 D1 에 시험 계정(local-dev-l20·l60·admin)을 만들고, 시험으로 만든 글·일정·책·지도 장소·태그는 끝에 지운다.
@@ -457,6 +458,47 @@ try {
   check("태그 저장(B 다시 넣음): 덮어쓰기 없이 새로", ovRow() && ovRow().label === null && ovRow().ref_id === null);
   const cPA = await call(`/api/content/card?kind=point&id=${pA}`);
   check("카드(point): 장소 자료가 연결된 장소는 그 장소 페이지 본문", (cPA.data.card?.body_html ?? "").includes(`장소본문 ${stamp}`) && cPA.data.card?.href === `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/`, JSON.stringify(cPA.data.card ?? cPA.data).slice(0, 200));
+  // 테마 틀(2026-12-02) — 소개 글이 지정된 모든 지도 테마에 같은 틀: 자료실 '장소' 탭 아래 /archive/places/<태그 slug>/(소개)·/<지도 장소 id>/(장소 화면).
+  // 시험 테마 1(소개 글 = 소식 글 pAdm)과 시험 테마 2(소개 글 = 기타 자료 글, 가짜)가 같은 틀로 나오는지 본다.
+  d1(`UPDATE tag_links SET ref_kind='article', ref_id=${q(arB)} WHERE ${ovB}`);
+  const etcR = await call("/api/posts", { c: c100, method: "POST", json: { board: "etc", category: "etc", title: `시험테마글2 ${stamp}`, blocks: [txt("txt_t2", `테마2 소개 ${stamp}`)] } });
+  const pEtc = idOf(etcR);
+  if (pEtc) made.posts.push(pEtc);
+  const tg3 = await call("/api/admin/tags", { c: c100, method: "POST", json: tagBody({ name: `시험테마2 ${stamp}`, slug: `시험테마2-${stamp}`, theme_post_id: pEtc, points: [pA, pB] }) });
+  if (idOf(tg3)) made.tags.push(idOf(tg3));
+  check("시험 테마 2(소개 글 = 기타 자료 글) 만들기", !!pEtc && !!idOf(tg3), JSON.stringify(etcR.data).slice(0, 200));
+  const themes = (await call("/api/content/themes")).data.themes ?? [];
+  const site = async (p) => {
+    const r = await fetch(SITE + p, { redirect: "manual" });
+    return { status: r.status, loc: r.headers.get("location"), html: r.status === 200 ? await r.text() : "" };
+  };
+  const cur = (h) => (h.match(/<a [^>]*aria-current="page"[^>]*data-title="([^"]*)"/) ?? [])[1] ?? null;
+  // 덮어쓰기는 테마마다 — 테마 1 의 B 만 소개 글로 덮어썼다(테마 2 의 B 는 연결 자료가 없어 페이지 없음)
+  for (const [label, slug, post, order, bPage] of [
+    ["테마 1", `시험테마-${stamp}`, pAdm, [pB, pA], true],
+    ["테마 2", `시험테마2-${stamp}`, pEtc, [pA, pB], false],
+  ]) {
+    const th = themes.find((t) => t.key === slug);
+    const href = `/archive/places/${encodeURIComponent(slug)}/`;
+    check(`${label}: /api/content/themes 에 있음(소개 글·주소)`, th?.post?.id === post && th?.href === href, JSON.stringify(th));
+    const tp = (await call(`/api/content/theme-points?post=${post}`)).data.points ?? [];
+    check(`${label}: theme-points = 테마 순서, 비공개 빠짐`, JSON.stringify(tp.map((p) => p.id)) === JSON.stringify(order), JSON.stringify(tp.map((p) => p.id)));
+    check(`${label}: 장소 페이지 = A 연결 장소 자료, B ${bPage ? "덮어쓴 소개 글" : "없음"}`, tp.find((p) => p.id === pA)?.href?.startsWith("/archive/places/") && tp.find((p) => p.id === pB)?.href === (bPage ? `/about/${encodeURIComponent(`시험본부-${stamp}`)}/` : null));
+    const intro = await site(href);
+    check(`${label}: 소개 화면 200 · 장소 탭 켜짐 · 옆 목록(소개 강조 + 장소들) · 본문 아래 번호 목록`, intro.status === 200 && /class="[^"]*\bon\b[^"]*"[^>]*href="\/archive\/places\/"|href="\/archive\/places\/"[^>]*aria-current="page"/.test(intro.html) && cur(intro.html) === th?.post?.title && intro.html.includes(`data-title="시험장소A ${stamp}"`) && intro.html.includes(`href="${href}${pA}/"`), `${intro.status} cur=${cur(intro.html)}`);
+    const a = await site(`${href}${pA}/`);
+    check(`${label}: 장소 화면 A = 장소 자료 본문 · 제목 '장소 — 소개 글' · 옆 목록·번호 목록에서 A 강조`, a.status === 200 && a.html.includes(`장소본문 ${stamp}`) && a.html.includes(`<title>시험장소A ${stamp} — ${th?.post?.title}`) && cur(a.html) === `시험장소A ${stamp}` && /class="[^"]*\bon\b[^"]*"[^>]*aria-current="page"[^>]*>[^]*?시험장소A/.test(a.html.slice(a.html.indexOf("th-rows"))), `${a.status} cur=${cur(a.html)}`);
+    const b = await site(`${href}${pB}/`);
+    if (bPage) check(`${label}: 장소 화면 B = 덮어쓴 소개 글 본문`, b.status === 200 && b.html.includes(`본부본문 ${stamp}`) && cur(b.html) === `시험장소B ${stamp}`, `${b.status}`);
+    else check(`${label}: 페이지 없는 장소 B → 장소 화면 404, 옆 목록에 없음`, b.status === 404 && !intro.html.includes(`data-title="시험장소B ${stamp}"`), `${b.status}`);
+    check(`${label}: 테마에 없는 장소 키 → 404`, (await site(`${href}${pD}/`)).status === 404);
+  }
+  check("기타 자료 목록에서 테마 소개 글 빠짐", !(((await call("/api/library/posts?category=etc&limit=50")).data.items ?? []).some((p) => p.id === pEtc)));
+  const old = await site(`/archive/etc/${pEtc}/`);
+  check("예전 주소 /archive/etc/<글>/ → 301 테마 주소", old.status === 301 && (old.loc ?? "").endsWith(`/archive/places/${encodeURIComponent(`시험테마2-${stamp}`)}/`), `${old.status} ${old.loc}`);
+  check("카드(post) 주소도 테마 주소", (await call(`/api/content/card?kind=post&id=${pEtc}`)).data.card?.href === `/archive/places/${encodeURIComponent(`시험테마2-${stamp}`)}/`);
+  await call(`/api/admin/tags/${idOf(tg3)}`, { c: c100, method: "DELETE" });
+  d1(`UPDATE tag_links SET ref_kind=NULL, ref_id=NULL WHERE ${ovB}`);
   // 자료실 '장소' 탭(place-index, 2026-12-02) — 법종교 밖 장소만(연결된 지도 장소 kind sacred·general), 지도 테마 순서 묶음, 마커 색·아이콘(장소별 덮어쓰기 포함), 비공개는 관리자만
   const plDraftR = await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "landmark", slug: `시험장소비공개-${stamp}`, name: `장소자료비공개 ${stamp}`, status: "draft", blocks: [] } });
   const plD = idOf(plDraftR);

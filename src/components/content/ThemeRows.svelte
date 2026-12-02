@@ -1,8 +1,13 @@
 <script lang="ts">
   // 지도 테마 장소 목록 — 번호 = 지도 마커 번호. 서랍 테마 첫 쪽(RefDrawer)과 테마 소개 글 페이지(PostView)가 같이 쓴다 (2026-12-02).
   // 줄마다 href 가 있으면 링크, onpick 이 있으면 버튼(서랍 쪽 넘김), 둘 다 없으면 글자만.
+  // current: 테마 안 장소 화면에서 지금 장소 id — 그 줄을 옆 목록(SideList)의 지금 줄처럼 강조
   type Row = { id: string; name: string; color: string; icon: string; href?: string | null };
-  let { points, onpick = null }: { points: Row[]; onpick?: ((i: number) => void) | null } = $props();
+  let {
+    points,
+    onpick = null,
+    current = null,
+  }: { points: Row[]; onpick?: ((i: number) => void) | null; current?: string | null } = $props();
 </script>
 
 <ul class="th-rows">
@@ -14,7 +19,7 @@
           <span class="t">{p.name}</span>
         </button>
       {:else if p.href}
-        <a href={p.href}>
+        <a href={p.href} class:on={p.id === current} aria-current={p.id === current ? "page" : undefined}>
           <span class="mk" class:doc={p.icon === "doc"} style:background={p.color} aria-hidden="true">{i + 1}</span>
           <span class="t">{p.name}</span>
         </a>
@@ -62,6 +67,14 @@
   .th-rows button:hover .t,
   .th-rows a:hover .t {
     color: var(--color-primary);
+  }
+  .th-rows a.on {
+    background: var(--color-primary-bg);
+    box-shadow: inset 3px 0 0 var(--color-primary);
+  }
+  .th-rows a.on .t {
+    color: var(--color-primary);
+    font-weight: 700;
   }
   .t {
     flex: 1;
