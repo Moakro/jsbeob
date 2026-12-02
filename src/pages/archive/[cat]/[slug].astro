@@ -8,6 +8,7 @@ import {
   getArticle,
   getLibraryPostMeta,
   getSeriesToc,
+  getThemePoints,
   libPostHref,
   listLibraryCategories,
   scriptureHref,
@@ -86,6 +87,8 @@ const around = (list) => {
 };
 let post = null;
 let seriesBox = null;
+/** 지도 테마 소개 글이면 그 테마의 장소들(번호 = 지도 마커 번호) — 본문 아래 목록과 옆 목록 이 글 아래에 (2026-12-02) */
+let themePoints = [];
 if (cat.type === "post") {
   const m = isPostId ? await getLibraryPostMeta(Astro.request, slug) : null;
   if (!m || m.board !== LIBRARY_BOARD) return notFound();
@@ -118,6 +121,14 @@ if (cat.type === "post") {
   }
   if (seriesBox) around(seriesBox.items);
   else around(side);
+  themePoints = await getThemePoints(Astro.request, post.id);
+  const linked = themePoints.filter((p) => p.href);
+  if (linked.length) {
+    // 옆 목록: 이 글 줄 바로 아래에 장소 줄들 (이전·다음은 위에서 글 목록만으로 정했다)
+    if (!side.some((s) => s.on)) side.unshift({ id: post.id, title: post.title, href: libPostHref(category, post.id), on: true });
+    const at = side.findIndex((s) => s.on);
+    side.splice(at + 1, 0, ...linked.map((p) => ({ id: `point:${p.id}`, title: p.name, href: p.href })));
+  }
 }
 const entry = cat.type === "article" ? await getArticle(Astro.request, "library", slug, preview) : null;
 if (cat.type === "article") {
@@ -234,7 +245,7 @@ const pageTitle = entry?.title ?? post?.title ?? "";
       {post && (
         <div class="post-wrap">
           {" "}
-          <PostView client:load board={LIBRARY_BOARD} id={post.id} crumbs={false} series={seriesBox} />{" "}
+          <PostView client:load board={LIBRARY_BOARD} id={post.id} crumbs={false} series={seriesBox} {themePoints} />{" "}
         </div>
       )}
     </div>

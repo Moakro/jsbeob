@@ -98,6 +98,7 @@ async function routeContent(req, env, path, ctx) {
     if (path === "/api/content/find" && m === "GET") return publicFind(req, env);
     if (path === "/api/content/backlinks" && m === "GET") return publicBacklinks(req, env);
     if (path === "/api/content/card" && m === "GET") return publicCard(req, env, ctx);
+    if (path === "/api/content/theme-points" && m === "GET") return publicThemePoints(req, env);
     if (path === "/api/content/imageblocks" && m === "GET") return publicImageBlocks(req, env);
     if (path === "/api/content/home-tiles" && m === "GET") return listHomeTiles(env, false);
     if (path === "/api/content/home-hero" && m === "GET") return getHomeHero(env);
@@ -1835,6 +1836,50 @@ async function themeCard(env, vis, id) {
   }
   card.body_html = parts.join("\n");
   return json({ card });
+}
+/** 테마 소개 글 페이지의 장소 목록(2026-12-02) — 이 글을 소개 글로 쓰는 지도 테마(tags.theme_post_id)의 장소를 테마 순서대로.
+ *  번호 = 지도 마커 번호(목록 순서), 이름·페이지는 서랍과 같은 규칙: 이름 = 테마 안 이름(tag_links.label) > 지도 장소 이름, 페이지 = 테마 안 덮어쓰기(ref_kind/ref_id)
+ *  > 지도 장소에 연결된 장소 자료. 공개된 페이지가 없으면 href=null. 테마 소개 글이 아니면 points=[]. */
+async function publicThemePoints(req, env) {
+  const id = new URL(req.url).searchParams.get("post") ?? "";
+  if (!id || id.length > 64) return json({ error: "invalid" }, 400);
+  const tag = await env.DB.prepare(
+    `SELECT t.id FROM tags t JOIN posts po ON po.id=t.theme_post_id
+      WHERE t.theme_post_id=? AND t.on_map=1 AND t.status='active'
+        AND po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})
+      ORDER BY t.sort_order, t.name LIMIT 1`
+  ).bind(id).first();
+  if (!tag) return json({ points: [] });
+  const pts = (await env.DB.prepare(
+    `${POINT_SELECT.replace("SELECT ", "SELECT tl.label AS tl_label, tl.ref_kind AS tl_ref_kind, tl.ref_id AS tl_ref_id, ")} JOIN tag_links tl ON tl.tag_id=? AND tl.owner_type='point' AND tl.owner_id=mp.id
+      WHERE mp.status='published' AND mp.lat IS NOT NULL AND mp.lng IS NOT NULL ORDER BY tl.sort_order, mp.name`
+  ).bind(tag.id).all()).results ?? [];
+  const styles = await pointStyles(env.DB, pts.map((p) => p.id));
+  const page = async (kind, oid) => {
+    if (kind === "article") {
+      const r = await env.DB.prepare(
+        `SELECT a.id, a.section, a.kind, a.slug, a.title, b.slug AS book_slug FROM articles a LEFT JOIN articles b ON b.id = a.parent_id
+          WHERE a.id=? AND a.status='published'`
+      ).bind(oid).first();
+      return r ? { title: r.title, href: refHref("article", r) } : null;
+    }
+    if (kind === "place") {
+      const r = await env.DB.prepare("SELECT kind, slug, name FROM places WHERE id=? AND status='published'").bind(oid).first();
+      return r ? { title: r.name, href: refHref("place", r) } : null;
+    }
+    const c = await postCard(env, oid);
+    return c ? { title: c.title, href: c.href } : null;
+  };
+  const points = [];
+  for (const p of pts) {
+    let pg = REF_KINDS.has(p.tl_ref_kind) && p.tl_ref_id ? await page(p.tl_ref_kind, p.tl_ref_id) : null;
+    if (!pg && p.place_id) pg = await page("place", p.place_id);
+    // 지도 마커와 같은 모양 — 문서 아이콘이면 흰 바탕
+    const st0 = styles.get(p.id);
+    const st = st0 && st0.icon !== "doc" ? st0 : DOC_MARKER;
+    points.push({ id: p.id, name: p.tl_label || p.name, color: st.color, icon: st.icon, href: pg?.href ?? null });
+  }
+  return json({ points });
 }
 async function publicImageBlocks(req, env) {
   const url = new URL(req.url);

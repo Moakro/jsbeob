@@ -1,0 +1,94 @@
+<script lang="ts">
+  // 지도 테마 장소 목록 — 번호 = 지도 마커 번호. 서랍 테마 첫 쪽(RefDrawer)과 테마 소개 글 페이지(PostView)가 같이 쓴다 (2026-12-02).
+  // 줄마다 href 가 있으면 링크, onpick 이 있으면 버튼(서랍 쪽 넘김), 둘 다 없으면 글자만.
+  type Row = { id: string; name: string; color: string; icon: string; href?: string | null };
+  let { points, onpick = null }: { points: Row[]; onpick?: ((i: number) => void) | null } = $props();
+</script>
+
+<ul class="th-rows">
+  {#each points as p, i (p.id)}
+    <li>
+      {#if onpick}
+        <button type="button" onclick={() => onpick(i)}>
+          <span class="mk" class:doc={p.icon === "doc"} style:background={p.color} aria-hidden="true">{i + 1}</span>
+          <span class="t">{p.name}</span>
+        </button>
+      {:else if p.href}
+        <a href={p.href}>
+          <span class="mk" class:doc={p.icon === "doc"} style:background={p.color} aria-hidden="true">{i + 1}</span>
+          <span class="t">{p.name}</span>
+        </a>
+      {:else}
+        <span class="row">
+          <span class="mk" class:doc={p.icon === "doc"} style:background={p.color} aria-hidden="true">{i + 1}</span>
+          <span class="t">{p.name}</span>
+        </span>
+      {/if}
+    </li>
+  {/each}
+</ul>
+
+<style>
+  /* LibRows(자료실 줄 목록)와 같은 모양, 아이콘 자리에 마커 번호 */
+  .th-rows {
+    list-style: none;
+    margin: 16px 0 0;
+    padding: 0;
+    border-top: 1px solid var(--color-rule);
+  }
+  .th-rows li {
+    border-bottom: 1px solid var(--color-rule);
+  }
+  .th-rows button,
+  .th-rows a,
+  .th-rows .row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 4px;
+    box-sizing: border-box;
+    border: 0;
+    background: none;
+    color: var(--color-ink);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+  }
+  .th-rows button {
+    cursor: pointer;
+  }
+  .th-rows button:hover .t,
+  .th-rows a:hover .t {
+    color: var(--color-primary);
+  }
+  .t {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mk {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    box-sizing: border-box;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--color-rule);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .mk.doc {
+    border-color: #4a4038;
+    box-shadow: none;
+    color: #4a4038;
+  }
+</style>
