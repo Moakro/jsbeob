@@ -1,48 +1,48 @@
 ---
 import Base from "../../../layouts/Base.astro";
-import { getPlace } from "../../../lib/content";
-import AdminEditLink from "../../../components/content/AdminEditLink.astro";
-import ContentGallery from "../../../components/content/ContentGallery.astro";
-import LeadImage from "../../../components/content/LeadImage.astro";
-import PageTitle from "../../../components/content/PageTitle.astro";
-import PlaceLocation from "../../../components/content/PlaceLocation.astro";
+import { getPlace, listLibraryCategories } from "../../../lib/content";
+import { findTheme, themeFrame } from "../../../lib/theme-place";
+import PostView from "../../../components/board/PostView.svelte";
+import PlaceDoc from "../../../components/content/PlaceDoc.astro";
 import PreviewNotice from "../../../components/content/PreviewNotice.astro";
-import Prose from "../../../components/content/Prose.astro";
+import ThemeFrame from "../../../components/content/ThemeFrame.astro";
 export const prerender = false;
 const preview = Astro.url.searchParams.get("preview") === "1";
 const place = await getPlace(Astro.request, Astro.params.slug, preview);
-if (!place) {
+// 장소가 아니면 지도 테마 소개(테마 키 = 태그 slug, 2026-12-02) — 테마 틀 안에 소개 글과 번호 장소 목록
+const theme = place ? null : await findTheme(Astro.request, Astro.params.slug);
+if (!place && !theme) {
   return new Response("페이지를 찾을 수 없습니다.", {
     status: 404,
     headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
 }
-if (place.kind === "jeongak") return Astro.redirect(`/jeongak/${place.slug}/${preview ? "?preview=1" : ""}`);
-const { name, name_hanja, summary, built, hero, gallery = [], body_html = "", status, id } = place;
-const lead = hero ?? gallery[0] ?? null;
-const rest = hero ? gallery : gallery.slice(1);
+if (place?.kind === "jeongak") return Astro.redirect(`/jeongak/${place.slug}/${preview ? "?preview=1" : ""}`);
+const [categories, frame] = theme
+  ? await Promise.all([listLibraryCategories(Astro.request), themeFrame(Astro.request, theme)])
+  : [null, null];
 ---
 
-<Base title={name} description={summary ?? void 0} tight>
-  {" "}
-  <PreviewNotice status={status} editHref={`/admin/#place/${id}`} />{" "}
-  {/* 페이지 피드는 쓰지 않는다 (2026-11-21) */}
-  <article class="doc">
-    <PageTitle title={name} hanja={name_hanja} sub={built ? `건립 ${built}` : null}>
-      <AdminEditLink href={`/admin/#place/${id}`} inline />
-    </PageTitle>{" "}
-    {summary && <p class="summary">{summary}</p>}{" "}
-    <LeadImage image={lead} alt={name} /> <Prose html={body_html} />{" "}
-    <ContentGallery items={rest} fallbackAlt={name} /> <PlaceLocation place={place} hrefPrefix="" />
-  </article>
-</Base>
+{
+  theme ? (
+    <ThemeFrame title={theme.post.title} categories={categories} side={frame.side} prev={frame.prev} next={frame.next}>
+      <div class="post-wrap">
+        <PostView client:load board={theme.post.board} id={theme.post.id} crumbs={false} themePoints={frame.points} />
+      </div>
+    </ThemeFrame>
+  ) : (
+    <Base title={place.name} description={place.summary ?? void 0} tight>
+      {" "}
+      <PreviewNotice status={place.status} editHref={`/admin/#place/${place.id}`} />{" "}
+      {/* 페이지 피드는 쓰지 않는다 (2026-11-21) */}
+      <PlaceDoc place={place} location />
+    </Base>
+  )
+}
 
 <style>
-  .doc {
+  .post-wrap {
     max-width: 760px;
-  }
-  .summary {
-    margin: 0 0 1.4em;
-    color: var(--color-muted);
+    margin-top: 20px;
   }
 </style>

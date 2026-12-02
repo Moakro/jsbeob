@@ -1,13 +1,9 @@
 ---
 import Base from "../../layouts/Base.astro";
 import { getPlace, listPlaces } from "../../lib/content";
-import AdminEditLink from "../../components/content/AdminEditLink.astro";
-import ContentGallery from "../../components/content/ContentGallery.astro";
 import DocPager from "../../components/content/DocPager.astro";
-import LeadImage from "../../components/content/LeadImage.astro";
-import PageTitle from "../../components/content/PageTitle.astro";
+import PlaceDoc from "../../components/content/PlaceDoc.astro";
 import PreviewNotice from "../../components/content/PreviewNotice.astro";
-import Prose from "../../components/content/Prose.astro";
 import SideList from "../../components/content/SideList.astro";
 export const prerender = false;
 const preview = Astro.url.searchParams.get("preview") === "1";
@@ -22,9 +18,7 @@ if (!place || place.kind !== "jeongak") {
     headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
 }
-const { name, name_hanja, summary, built, hero, gallery = [], body_html = "", status, id } = place;
-const lead = hero ?? gallery[0] ?? null;
-const rest = hero ? gallery : gallery.slice(1);
+const { name, name_hanja, summary, status, id } = place;
 const side = allJeongak.map((j) => ({
   key: j.slug,
   title: j.name,
@@ -53,26 +47,9 @@ const split = side.length > 1;
   {/* 페이지 피드는 쓰지 않는다 (2026-11-21) */}
   <div class:list={[{ "doc-split": split }]}>
     <div class="doc-main">
-      <article class="doc">
-        <PageTitle title={name} hanja={name_hanja} sub={built ? `건립 ${built}` : null}>
-          <AdminEditLink href={`/admin/#place/${id}`} inline />
-        </PageTitle>{" "}
-        {summary && <p class="summary">{summary}</p>}{" "}
-        <LeadImage image={lead} alt={name} /> <Prose html={body_html} />{" "}
-        <ContentGallery items={rest} fallbackAlt={name} />
-      </article>
+      <PlaceDoc place={place} />
     </div>
     {split && <SideList label="전각 목록" items={side} />}
   </div>
   {split && <DocPager prev={prev} next={next} />}
 </Base>
-
-<style>
-  .doc {
-    max-width: 760px;
-  }
-  .summary {
-    margin: 0 0 1.4em;
-    color: var(--color-muted);
-  }
-</style>

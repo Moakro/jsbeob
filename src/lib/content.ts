@@ -219,6 +219,19 @@ export const getThemePoints = async (
 ): Promise<{ id: string; name: string; color: string; icon: string; href: string | null }[]> =>
   (await contentGet(`/api/content/theme-points?post=${encodeURIComponent(postId)}`, request).catch(() => null))?.points ?? [];
 
+/** 지도 테마 목록 — 소개 글이 지정된 지도 표시 태그마다 하나, key = 태그 slug, href = /archive/places/<key>/ (2026-12-02) */
+export type Theme = {
+  key: string;
+  name: string;
+  color: string;
+  icon: string;
+  post: { id: string; board: string; title: string };
+  updated_at: string | null;
+  href: string;
+};
+export const listThemes = async (request: Request): Promise<Theme[]> =>
+  (await contentGet("/api/content/themes", request))?.themes ?? [];
+
 export const getSeriesToc = async (request: Request, id: string) =>
   await contentGet(`/api/library/series/${encodeURIComponent(id)}`, request).catch(() => null);
 

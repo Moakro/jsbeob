@@ -1,0 +1,34 @@
+---
+// 장소 본문 — 장소 단독 페이지(/archive/places/·/jeongak/)와 테마 안 장소 화면이 같이 쓴다 (2026-12-02).
+// location: 아래 '위치' 지도 상자(자료실 장소만, 전각은 없음)
+import AdminEditLink from "./AdminEditLink.astro";
+import ContentGallery from "./ContentGallery.astro";
+import LeadImage from "./LeadImage.astro";
+import PageTitle from "./PageTitle.astro";
+import PlaceLocation from "./PlaceLocation.astro";
+import Prose from "./Prose.astro";
+const { place, location = false } = Astro.props;
+const { name, name_hanja, summary, built, hero, gallery = [], body_html = "", id } = place;
+const lead = hero ?? gallery[0] ?? null;
+const rest = hero ? gallery : gallery.slice(1);
+---
+
+<article class="doc">
+  <PageTitle title={name} hanja={name_hanja} sub={built ? `건립 ${built}` : null}>
+    <AdminEditLink href={`/admin/#place/${id}`} inline />
+  </PageTitle>{" "}
+  {summary && <p class="summary">{summary}</p>}{" "}
+  <LeadImage image={lead} alt={name} /> <Prose html={body_html} />{" "}
+  <ContentGallery items={rest} fallbackAlt={name} />
+  {location && <PlaceLocation place={place} hrefPrefix="" />}
+</article>
+
+<style>
+  .doc {
+    max-width: 760px;
+  }
+  .summary {
+    margin: 0 0 1.4em;
+    color: var(--color-muted);
+  }
+</style>
