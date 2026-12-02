@@ -1,13 +1,20 @@
 ---
 import LibRows from "./LibRows.astro";
 const { rows, size = 5, label } = Astro.props;
+// 법종교 간행·관련(bjg) 도서는 권수와 상관없이 위에 전부(정렬은 서재 목록과 같은 sortForCategory 결과 그대로),
+// 페이지는 그 아래 나머지 도서에만 (2026-12-02 오너 결정)
+const top = rows.filter((r) => r.bjg);
+const rest = rows.filter((r) => !r.bjg);
 const pages = [];
-for (let i = 0; i < rows.length; i += size) pages.push(rows.slice(i, i + size));
+for (let i = 0; i < rest.length; i += size) pages.push(rest.slice(i, i + size));
 const single = pages.length <= 1;
 ---
 
+{top.length > 0 && <LibRows rows={top} />}
+{rest.length > 0 && (
+<div class:list={{ split: top.length > 0 }}>
 {single ? (
-  <LibRows rows={rows} />
+  <LibRows rows={rest} />
 ) : (
   <div class="pager" data-lib-pager>
     <div class="track" role="group" aria-roledescription="넘기는 목록" aria-label={label} tabindex="0">
@@ -61,6 +68,8 @@ const single = pages.length <= 1;
     </div>
   </div>
 )}
+</div>
+)}
 <script>
   // 복원: 배포본 번들(압축)에서 되살린 스크립트 — 변수 이름은 압축 결과 그대로다.
   function m(t) {
@@ -98,6 +107,10 @@ const single = pages.length <= 1;
 </script>
 
 <style>
+  /* 법종교 도서와 나머지 도서 사이 구분선 하나 */
+  .split {
+    border-top: 1px solid var(--color-faint);
+  }
   .track {
     display: flex;
     overflow-x: auto;
