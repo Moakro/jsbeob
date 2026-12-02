@@ -22,7 +22,6 @@
   import ModalFrame from "../ModalFrame.svelte";
   import ShareIcon from "../ShareIcon.svelte";
   import PublishToggle from "./PublishToggle.svelte";
-  import OrialterComposer from "./OrialterComposer.svelte";
 
   let { limit = 10, openId = null }: { limit?: number; openId?: string | null } = $props();
 
@@ -46,21 +45,6 @@
   let reply = $state("");
   let replying = $state(false);
   let replyInput = $state<HTMLInputElement | undefined>(undefined);
-
-  /** 교인(2) 이상 + 닉네임 */
-  const canPost = $derived(!!me && !!me.display_name && (me.level ?? 0) >= LEVEL.BELIEVER);
-  /** 로그인 확인이 끝났는지 — 끝나기 전엔 글쓰기 폼을 기본 문구로 잠가 둔다(깜빡임 방지) */
-  let meReady = $state(false);
-  /** 글쓰기 폼 안내 문구 — 쓸 수 없으면 그 이유를 보여 준다 */
-  const composerHint = $derived(
-    canPost || !meReady
-      ? "새로운 소식을 남겨보세요"
-      : !me
-        ? "로그인 후 글을 쓸 수 있습니다"
-        : !me.display_name
-          ? "닉네임을 정한 뒤 글을 쓸 수 있습니다"
-          : "교인 등급부터 글을 쓸 수 있습니다",
-  );
 
   // 수정
   let edit = $state<{
@@ -223,8 +207,7 @@
       const meP = api
         .me()
         .then((r) => (me = r.user))
-        .catch(() => {})
-        .finally(() => (meReady = true));
+        .catch(() => {});
       if (openId) openPost(openId, true);
       await Promise.all([load(), meP]);
       if (openId) {
@@ -571,10 +554,6 @@
         </span>
       {/each}
     </div>
-  {/if}
-
-  {#if !filter.author && !filter.q?.length}
-    <OrialterComposer {canPost} hint={composerHint} onposted={() => load()} onerror={(m) => flash(m, 7000)} />
   {/if}
 
   {#if loading && !posts.length}
