@@ -1,6 +1,6 @@
 // 자료실 목록 행 — 문서형(article) 카테고리와 게시물형(post) 카테고리를 같은 행 모양으로 만든다.
 // 복원(2026-11-01): 배포본 서버 청크(library-rows_*.mjs)의 프로젝트 코드.
-import { listArticles, listLibraryPosts, listPlaceIndex, listThemes } from "./content";
+import { listArticles, listLibraryPosts } from "./content";
 import { articleHref, libPostHref, sortForCategory } from "./library";
 
 export interface LibRow {
@@ -53,23 +53,8 @@ export const themeRow = (t: any): LibRow => ({
 });
 
 /**
- * 자료실 '장소' 탭 목록 — 맨 위 묶음 = 지도 테마, 그 아래 장소(지도 테마 순서 묶음). 묶음 사이는 구분선.
- * '장소' 탭(places/index)과 장소 단독 페이지의 옆 목록이 같이 쓴다 (2026-12-02).
- */
-export async function placeTabGroups(request: Request) {
-  const [items, themes] = await Promise.all([listPlaceIndex(request), listThemes(request)]);
-  const groups: { key: string; rows: LibRow[] }[] = themes.length ? [{ key: "theme:", rows: themes.map(themeRow) }] : [];
-  for (const p of items) {
-    const row = placeRow(p);
-    const last = groups[groups.length - 1];
-    if (last && last.key === (p.group ?? "")) last.rows.push(row);
-    else groups.push({ key: p.group ?? "", rows: [row] });
-  }
-  return { groups, themes, places: items };
-}
-/**
  * 장소 최근 등록순 목록 (2026-12-02 오너 결정) — 맨 위 지도 테마 줄, 그 아래 장소(최근 등록순, 번호 없음).
- * '전체' 탭 장소 상자(limit 10)와 장소 단독 페이지의 옆 목록·모바일 목록 시트(전부)가 같이 쓴다.
+ * '장소' 탭 목록·'전체' 탭 장소 상자(limit 10)·장소 단독 페이지의 옆 목록·모바일 목록 시트(전부)가 같이 쓴다.
  */
 export function placeRecentGroups(themes: any[], places: any[], limit = Infinity) {
   const recent = [...places]
