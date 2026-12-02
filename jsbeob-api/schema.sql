@@ -276,6 +276,9 @@ CREATE TABLE tag_links (
   owner_id    TEXT NOT NULL,
   sort_order  INTEGER NOT NULL DEFAULT 0,    -- 태그 안 순서
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  label       TEXT,                          -- 이 태그 안에서 쓸 이름(비우면 원래 이름) (2026-12-02)
+  ref_kind    TEXT,                          -- 이 태그 안에서 열 페이지: article | place | post (비우면 원래 페이지) (2026-12-02)
+  ref_id      TEXT,
   PRIMARY KEY (tag_id, owner_type, owner_id)
 );
 CREATE TABLE home_tiles (

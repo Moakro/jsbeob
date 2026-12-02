@@ -19,6 +19,9 @@
     card: any;
     error: string | null;
     backlinks: any[] | null;
+    /** 지도 테마 안 덮어쓰기(2026-12-02): src = 이 쪽에 대신 띄울 자료, alias = 이 쪽 제목 */
+    src?: { kind: string; id: string } | null;
+    alias?: string | null;
   }
 
   let refs = $state<Ref[]>([]);
@@ -291,8 +294,8 @@
     if (!t0 || t0.card || t0.error || loadingKeys.has(k)) return;
     loadingKeys.add(k);
     const i = k.indexOf(":");
-    const kind = k.slice(0, i);
-    const id = k.slice(i + 1);
+    const kind = t0.src?.kind ?? k.slice(0, i);
+    const id = t0.src?.id ?? k.slice(i + 1);
     const find = () => tabs.find((t) => t.key === k);
     try {
       const res = await fetch(
@@ -304,7 +307,7 @@
           res.status === 404 ? "삭제되었거나 공개되지 않은 자료입니다." : "자료를 불러오지 못했습니다.",
         );
       const t1 = find();
-      if (t1) t1.card = d.card;
+      if (t1) t1.card = t1.alias ? { ...d.card, title: t1.alias } : d.card;
       const bl = await fetch(
         `/api/content/backlinks?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`,
       )
@@ -342,7 +345,8 @@
   // 첫 쪽 = 테마 소개(테마 자료 글이 있으면) + 번호 붙은 장소 목록, 다음 쪽들 = 장소 페이지(테마 순서, 번호 = 지도 마커 번호).
   // 쪽 넘김은 다른 서랍 카드와 같은 tabs 로 — 0번 = 소개, 1번부터 장소. 테마 자료 글(kind=theme)은 서버가
   // 소개 + 장소 페이지를 [data-theme-point] 묶음으로 이어 주므로 여기서 쪽마다 나눈다.
-  type ThemePoint = { id: string; name: string; color: string; icon: string };
+  /** name: 이 테마에서 보이는 이름, alias·page: 테마 안 덮어쓰기(없으면 null) */
+  type ThemePoint = { id: string; name: string; color: string; icon: string; alias: string | null; page: { kind: string; id: string } | null };
   let theme = $state<{ name: string; key: string; points: ThemePoint[] } | null>(null);
   /** 모바일: 테마가 켜진 동안 아래로 내리면 닫지 않고 한 줄로 접는다 */
   let mini = $state(false);
@@ -362,7 +366,7 @@
     const t = {
       name: String(d.label ?? ""),
       key: post ? keyOf("theme", post) : keyOf("tag", String(d.tag ?? "")),
-      points: items.map((x) => ({ id: x.id, name: x.name ?? "", color: x.color ?? "", icon: x.icon ?? "" })),
+      points: items.map((x) => ({ id: x.id, name: x.name ?? "", color: x.color ?? "", icon: x.icon ?? "", alias: x.alias ?? null, page: x.page ?? null })),
     };
     theme = t;
     tabs = [
@@ -372,7 +376,7 @@
         error: null,
         backlinks: [],
       },
-      ...t.points.map((p) => ({ key: keyOf(kind, p.id), card: null, error: null, backlinks: null })),
+      ...t.points.map((p) => ({ key: keyOf(kind, p.id), card: null, error: null, backlinks: null, src: p.page, alias: p.alias })),
     ];
     active = 0;
     dir = 1;
@@ -977,7 +981,7 @@
           if (!justDragged && !(e.target as Element).closest("button")) mini = false;
         }}
       >
-        <strong class="sd-page">{theme.name}</strong>
+        <button type="button" class="chip is-btn" onclick={() => goTo(0)}>{theme.name}</button>
         <span class="mini-cur">{active > 0 ? (current?.card?.title ?? theme.points[active - 1]?.name ?? "") : ""}</span>
         <button type="button" class="sd-arrow" aria-label="이전 장소" disabled={active <= 0} onclick={() => step(-1)}
           >‹</button
@@ -1005,7 +1009,12 @@
       {#if mapMode && view === "card" && current}
         <div class="sd-title">
           {#if current.card}
-            {#if current.card.label}<span class="chip">{current.card.label}</span>{/if}
+            <!-- 테마 서랍의 배지 = 지도 테마 이름, 누르면 첫 쪽(소개·장소 목록)으로(첫 쪽에서는 그대로) -->
+            {#if theme && current.card.label && (active === 0 || current.card.label === theme.name)}<button
+                type="button"
+                class="chip is-btn"
+                onclick={() => goTo(0)}>{theme.name}</button
+              >{:else if current.card.label}<span class="chip">{current.card.label}</span>{/if}
             <strong class="sd-page">{current.card.title}</strong>
             {#if current.card.title_hanja}<span class="hanja">({current.card.title_hanja})</span>{/if}
           {:else}
@@ -1644,6 +1653,23 @@
     color: var(--color-muted);
     background: #fff;
   }
+  .chip.is-btn {
+    font: inherit;
+    font-size: 0.72rem;
+    border-color: var(--color-primary-soft);
+    color: var(--color-primary);
+    cursor: pointer;
+  }
+  .chip.is-btn:hover {
+    background: var(--color-primary-bg);
+  }
+  .sd-mini .chip.is-btn {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .sd-cardhead {
     display: flex;
     align-items: center;
@@ -1814,10 +1840,6 @@
     touch-action: none;
     cursor: pointer;
     user-select: none;
-  }
-  .sd-mini .sd-page {
-    flex: none;
-    max-width: 45%;
   }
   .mini-cur {
     flex: 1;

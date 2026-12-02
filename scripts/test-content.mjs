@@ -8,7 +8,8 @@
 //  3) 서재(articles): 도서 목록 순서(법종교 도서 먼저, 나머지 가나다 — 화면 공용 규칙 libraryOrder 로 정렬해 확인),
 //     공개/비공개(draft) 노출, 책·장 본문 조회, 장은 책 상태를 따름
 //  4) 지도: map-points·태그(테마)·카드 API — 태그의 장소 순서·구분선(sep_before)·테마 글(theme_post), 4대성지 같은 기존 태그 응답 모양,
-//     테마 묶음 카드(kind=theme: 테마 소개 + 장소 페이지들을 테마 순서대로, 태그 붙인 글의 지도 블록 > 연결된 장소 자료, 주석 번호는 페이지마다)
+//     테마 묶음 카드(kind=theme: 테마 소개 + 장소 페이지들을 테마 순서대로, 테마 연결 덮어쓰기(이름·페이지) > 연결된 장소 자료, 주석 번호는 페이지마다),
+//     테마 연결 덮어쓰기(tag_links.label·ref_kind/ref_id)의 map-points names·pages 와 태그 저장 때 유지
 //  5) 비회원 페이지 캐시: 쓰기 요청 뒤 콘텐츠 버전을 올리는 규칙(src/lib/page-cache.ts changesContent·isCacheable)
 //     — astro dev 에서는 페이지 캐시가 꺼져 있어 실제 HIT/MISS 는 여기서 보지 않는다(jsbeob-local-prod-verify 로 확인)
 // 로컬 D1 에 시험 계정(local-dev-l20·l60·admin)을 만들고, 시험으로 만든 글·일정·책·지도 장소·태그는 끝에 지운다.
@@ -397,7 +398,7 @@ try {
   const cP = await call(`/api/content/card?kind=post&id=${pAdm}`);
   check("카드(post): 공개 소식 글 → 200", cP.status === 200 && (cP.data.card?.body_html ?? "").includes(`공지 본문 ${stamp}`), JSON.stringify(cP.data).slice(0, 200));
   check("카드: 잘못된 id → 400", (await call(`/api/content/card?kind=point&id=`)).status === 400);
-  // 테마 묶음 카드(2026-12-02) — 소개 글 + 장소 페이지(테마 순서). A 자리 = A 에 연결한 장소 자료, B 자리 = 이 태그를 붙이고 B 지도 블록을 품은 소개 글
+  // 테마 묶음 카드(2026-12-02) — 소개 글 + 장소 페이지(테마 순서). A 자리 = A 에 연결한 장소 자료, B 자리 = 테마 연결 덮어쓰기(이름·소개 글)
   await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ theme_post_id: pAdm, points: [pB, pA, pC] }) });
   const plR = await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "landmark", slug: `시험장소자료-${stamp}`, name: `장소자료A ${stamp}`, summary: `장소요약 ${stamp}`, status: "published", blocks: [{ type: "text", text: `장소본문 ${stamp}[1]` }, { type: "text", text: `[1] 장소주석 ${stamp}` }] } });
   const plA = idOf(plR);
@@ -406,19 +407,54 @@ try {
   const ptAItem = ptA.item ?? ptA.point ?? ptA;
   const linkA = await call(`/api/admin/points/${pA}`, { c: c100, method: "PUT", json: { ...ptAItem, kind: "sacred", lat: 35.7, lng: 127.0, status: "published", place_id: plA, tags: [tagId] } });
   check("지도 장소 A 에 장소 자료 연결 → 200", !!plA && linkA.status === 200, JSON.stringify(linkA.data).slice(0, 200));
-  const arR = await call("/api/admin/content/articles", { c: c100, method: "POST", json: { section: "about", kind: "anthem", slug: `시험본부-${stamp}`, title: `시험본부 ${stamp}`, status: "published", tags: [tagId], blocks: [{ type: "heading", text: `시험장소B ${stamp}` }, { type: "map", point: pB }, { type: "text", text: `본부본문 ${stamp}[1]` }, { type: "text", text: `[1] 본부주석 ${stamp}` }] } });
+  const arR = await call("/api/admin/content/articles", { c: c100, method: "POST", json: { section: "about", kind: "anthem", slug: `시험본부-${stamp}`, title: `시험본부 ${stamp}`, status: "published", blocks: [{ type: "text", text: `본부본문 ${stamp}[1]` }, { type: "text", text: `[1] 본부주석 ${stamp}` }] } });
   const arB = idOf(arR);
   if (arB) made.articles.push(arB);
-  check("테마 태그를 붙이고 B 지도 블록을 품은 소개 글 → 201", arR.status === 201 && !!arB, JSON.stringify(arR.data).slice(0, 200));
+  check("B 자리에 띄울 소개 글 → 201", arR.status === 201 && !!arB, JSON.stringify(arR.data).slice(0, 200));
+  // 테마 연결 덮어쓰기(관리 화면 UI 없음 — DB 로): 이 테마 안에서 B = 이름 '시험본부자리', 페이지 = 소개 글
+  const ovB = `tag_id=${q(tagId)} AND owner_type='point' AND owner_id=${q(pB)}`;
+  d1(`UPDATE tag_links SET label=${q(`시험본부자리 ${stamp}`)}, ref_kind='article', ref_id=${q(arB)} WHERE ${ovB}`);
+  T = ((await mp()).tags ?? []).find((t) => t.id === tagId);
+  check("map-points 태그: names·pages = 덮어쓴 장소만(B)", T?.names?.[pB] === `시험본부자리 ${stamp}` && T?.pages?.[pB]?.kind === "article" && T?.pages?.[pB]?.id === arB && !(pA in (T?.names ?? {})) && !(pA in (T?.pages ?? {})), JSON.stringify(T));
+  check("map-points 장소: B 원래 이름 그대로", (await mp()).points.find((p) => p.id === pB)?.name === `시험장소B ${stamp}`);
+  check(
+    "모든 지도 태그 모양: names·pages 는 members 안 장소만, pages = {kind,id}",
+    ((await mp()).tags ?? []).every((t) => t.names && t.pages && Object.keys(t.names).every((x) => t.members.includes(x)) && Object.entries(t.pages).every(([x, v]) => t.members.includes(x) && ["article", "place", "post"].includes(v.kind) && typeof v.id === "string")),
+  );
   const cT = await call(`/api/content/card?kind=theme&id=${pAdm}`);
   const th = cT.data.card?.body_html ?? "";
   const partIds = [...th.matchAll(/data-theme-point="([^"]+)"/g)].map((x) => x[1]);
   check("카드(theme): 200, kind=theme, 소개 글 본문이 맨 앞", cT.status === 200 && cT.data.card?.kind === "theme" && th.indexOf(`공지 본문 ${stamp}`) >= 0 && th.indexOf(`공지 본문 ${stamp}`) < th.indexOf("data-theme-point"), th.slice(0, 200));
   check("카드(theme): 장소 자리 = 테마 순서(B → A), 비공개 C 빠짐", JSON.stringify(partIds) === JSON.stringify([pB, pA]), JSON.stringify(partIds));
   const partOf = (id) => th.slice(th.indexOf(`data-theme-point="${id}"`)).split('<section class="theme-part"')[0];
-  check("카드(theme): B 자리 = 태그 붙인 소개 글(제목·본문)", partOf(pB).includes(`시험본부 ${stamp}`) && partOf(pB).includes(`본부본문 ${stamp}`));
+  check("카드(theme): B 자리 = 덮어쓴 이름(제목 줄) + 덮어쓴 페이지(소개 글 본문)", partOf(pB).includes(`시험본부자리 ${stamp}</h3>`) && partOf(pB).includes(`본부본문 ${stamp}`), partOf(pB).slice(0, 300));
   check("카드(theme): A 자리 = 연결한 장소 자료(이름·요약·본문)", partOf(pA).includes(`장소자료A ${stamp}`) && partOf(pA).includes(`장소요약 ${stamp}`) && partOf(pA).includes(`장소본문 ${stamp}`));
   check("카드(theme): 주석은 페이지마다 [1] 부터(각 자리에 fn-1)", partOf(pA).includes('id="fn-1"') && partOf(pB).includes('id="fn-1"') && partOf(pA).includes('data-note="1"'));
+  const cPB = await call(`/api/content/card?kind=point&id=${pB}`);
+  check("카드(point): 테마 밖(장소 카드)은 덮어쓰기 안 따름 — B 원래 이름", cPB.data.card?.title === `시험장소B ${stamp}` && !(cPB.data.card?.body_html ?? "").includes(`본부본문 ${stamp}`));
+  // 이름만 덮어쓰기 → 페이지는 원래대로(연결 자료 없으면 지도 장소 설명만), 페이지만 → 제목은 그 페이지 제목
+  d1(`UPDATE tag_links SET ref_kind=NULL, ref_id=NULL WHERE ${ovB}`);
+  let thx = (await call(`/api/content/card?kind=theme&id=${pAdm}`)).data.card?.body_html ?? "";
+  const partX = (id) => thx.slice(thx.indexOf(`data-theme-point="${id}"`)).split('<section class="theme-part"')[0];
+  check("카드(theme): 이름만 덮어쓰기 → 제목 = 덮어쓴 이름, 본문은 원래(소개 글 없음)", partX(pB).includes(`시험본부자리 ${stamp}</h3>`) && !partX(pB).includes(`본부본문 ${stamp}`));
+  d1(`UPDATE tag_links SET label=NULL, ref_kind='article', ref_id=${q(arB)} WHERE ${ovB}`);
+  thx = (await call(`/api/content/card?kind=theme&id=${pAdm}`)).data.card?.body_html ?? "";
+  check("카드(theme): 페이지만 덮어쓰기 → 제목 = 그 페이지 제목", partX(pB).includes(`시험본부 ${stamp}</h3>`) && partX(pB).includes(`본부본문 ${stamp}`));
+  d1(`UPDATE tag_links SET ref_kind='post', ref_id=${q(pAdm)} WHERE ${ovB}`);
+  thx = (await call(`/api/content/card?kind=theme&id=${pAdm}`)).data.card?.body_html ?? "";
+  check("카드(theme): 페이지 = 글(post) 도 됨", partX(pB).includes(`공지 본문 ${stamp}`));
+  d1(`UPDATE tag_links SET ref_kind='bogus', ref_id=${q(arB)} WHERE ${ovB}`);
+  thx = (await call(`/api/content/card?kind=theme&id=${pAdm}`)).data.card?.body_html ?? "";
+  check("카드(theme)·map-points: 잘못된 자료 종류는 무시(원래 페이지)", !partX(pB).includes(`본부본문 ${stamp}`) && !(pB in ((((await mp()).tags ?? []).find((t) => t.id === tagId))?.pages ?? {})));
+  d1(`UPDATE tag_links SET label=${q(`시험본부자리 ${stamp}`)}, ref_kind='article', ref_id=${q(arB)} WHERE ${ovB}`);
+  // 태그 저장(장소 순서 바꿈·장소 빼고 넣기)에도 남은 장소의 덮어쓰기는 유지
+  await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ theme_post_id: pAdm, points: [pA, pB, pC] }) });
+  const ovRow = () => rows(`SELECT label, ref_kind, ref_id, sort_order FROM tag_links WHERE ${ovB}`)[0];
+  check("태그 저장(순서 A → B): B 덮어쓰기 유지, 순서만 바뀜", ovRow()?.label === `시험본부자리 ${stamp}` && ovRow()?.ref_id === arB && ovRow()?.sort_order === 1, JSON.stringify(ovRow()));
+  await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ theme_post_id: pAdm, points: [pA, pC] }) });
+  check("태그 저장(B 뺌): B 연결 지워짐", !ovRow());
+  await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ theme_post_id: pAdm, points: [pB, pA, pC] }) });
+  check("태그 저장(B 다시 넣음): 덮어쓰기 없이 새로", ovRow() && ovRow().label === null && ovRow().ref_id === null);
   const cPA = await call(`/api/content/card?kind=point&id=${pA}`);
   check("카드(point): 장소 자료가 연결된 장소는 그 장소 페이지 본문", (cPA.data.card?.body_html ?? "").includes(`장소본문 ${stamp}`) && cPA.data.card?.href === `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/`, JSON.stringify(cPA.data.card ?? cPA.data).slice(0, 200));
   // 자료실 '장소' 탭(place-index, 2026-12-02) — 지도 테마 순서 묶음, 마커 색·아이콘(장소별 덮어쓰기 포함), 비공개는 관리자만
