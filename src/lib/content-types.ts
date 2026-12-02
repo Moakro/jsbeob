@@ -40,8 +40,11 @@ export const ABOUT_KINDS: Record<string, string> = {
 /** 소개 메인·옆 목록에서 빼는 분류 — 조직표는 싣지 않는다 (2026-11-20 사용자 결정) */
 export const ABOUT_HIDDEN = new Set(["org"]);
 
-/** 소개 페이지 하위 메뉴 순서 */
-export const ABOUT_NAV = ["person", "doctrine", "history", "branches", "directions"];
+/** 소개 페이지 하위 메뉴 순서 — 일반 소개(증산법종교 본부)는 연혁 앞 (2026-12-02 오너 결정) */
+export const ABOUT_NAV = ["person", "doctrine", "overview", "history", "branches", "directions"];
+
+/** 하위 메뉴에서만 분류 이름 대신 쓰는 글자 (2026-12-02 오너 결정: 메뉴는 '법종교 본부', 글 제목은 그대로) */
+export const ABOUT_NAV_LABEL: Record<string, string> = { overview: "법종교 본부" };
 
 // 복원: 이름 추정 — 클라이언트 청크에만 남은 장소 종류 라벨
 export const PLACE_KINDS: Record<string, string> = {
