@@ -251,7 +251,8 @@
   /** 본문 주석 [n] — 같은 글의 주석 문단(#fn-n)을 카드로 연다(서버 요청 없음, 2026-12-02) */
   function openNote(a: HTMLElement) {
     const n = a.dataset.note ?? "";
-    const scope = a.closest(".sd-content") ?? a.closest(".prose") ?? document;
+    // 테마 묶음은 장소 페이지마다 주석 번호를 따로 매기므로 그 페이지(.theme-part) 안에서 찾는다
+    const scope = a.closest(".theme-part") ?? a.closest(".sd-content") ?? a.closest(".prose") ?? document;
     const el = scope.querySelector<HTMLElement>(`[id="fn-${CSS.escape(n)}"]`);
     if (!n || !el) return false;
     const k = keyOf("note", n);
@@ -337,6 +338,7 @@
 
   // ── 테마 자료 글(2026-11-28) — 태그에 자료 글이 지정된 칩은 장소 카드 대신 그 글 하나를 띄우고,
   // 마커·‹ › 로 글 안의 그 장소 대목(지도 블록 위 소제목부터)으로 스크롤한다.
+  // 2026-12-02: 서버가 테마 소개 글 + 장소 페이지들을 이어 준다(kind=theme) — 장소 자리는 [data-theme-point] 묶음.
   /** 테마 글 카드 key(post:<id>)와 장소 순서 */
   let themePost = $state<{ key: string; points: string[] } | null>(null);
   let themeIdx = $state(0);
@@ -347,11 +349,12 @@
     for (let n = 0; n < 100; n++) {
       await tick();
       const body = root?.querySelector<HTMLElement>(".sd-body.sd-slide");
-      const blk = body?.querySelector<HTMLElement>(`.sd-content .blk-map[data-map-point="${CSS.escape(id)}"]`);
+      const part = body?.querySelector<HTMLElement>(`.sd-content [data-theme-point="${CSS.escape(id)}"]`);
+      const blk = part ?? body?.querySelector<HTMLElement>(`.sd-content .blk-map[data-map-point="${CSS.escape(id)}"]`);
       if (body && blk) {
         // 지도 블록 위쪽의 가까운 소제목(앞 장소의 지도 블록을 넘지 않음)
         let start: HTMLElement = blk;
-        for (let el = blk.previousElementSibling as HTMLElement | null; el; el = el.previousElementSibling as HTMLElement | null) {
+        for (let el = part ? null : (blk.previousElementSibling as HTMLElement | null); el; el = el.previousElementSibling as HTMLElement | null) {
           if (el.matches(".blk-map")) break;
           if (el.matches(".blk-heading")) {
             start = el;
@@ -374,7 +377,7 @@
 
   function openThemePost(postId: string, points: string[], at: number) {
     themeBundle = true;
-    const key = keyOf("post", postId);
+    const key = keyOf("theme", postId);
     themePost = { key, points };
     themeIdx = Math.max(0, Math.min(at, points.length - 1));
     tabs = [{ key, card: null, error: null, backlinks: null }];
