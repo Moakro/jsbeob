@@ -8,6 +8,8 @@
   --color-secondary: #1e6e6e;
   --color-secondary-soft: #2c8585;
   --color-secondary-bg: #f0f7f6;
+  /* 본문 소제목 형광펜 밑줄 — 지도 태그 초록(#3E7D4F)을 반투명으로 (2026-12-02) */
+  --color-highlight: rgba(62, 125, 79, 0.26);
   --color-gold: #b8860b;
   --color-gold-soft: #d8af4a;
   --color-ink: #1f1c1a;
@@ -270,6 +272,18 @@ img {
 }
 .blk-heading:first-child {
   margin-top: 0;
+}
+/* 일반 소제목 형광펜 밑줄 — 글자 아래쪽 약 35% 높이에 반투명 초록 띠. 밑줄 장식이라 글자 길이만큼, 여러 줄이면 줄마다 그려지고
+   글씨 뒤에 깔린다(장소 제목·찾아오시는 길 소제목은 제외, 2026-12-02) */
+.blk-heading:not(.is-place) {
+  text-decoration-line: underline;
+  text-decoration-color: var(--color-highlight);
+  text-decoration-thickness: 0.36em;
+  text-underline-offset: -0.26em;
+  text-decoration-skip-ink: none;
+}
+.doc-directions .blk-heading {
+  text-decoration-line: none;
 }
 /* 장소 제목 — 소제목 다음에 지도 블록이 오면 글씨를 키우고 그 장소의 지도 마커 아이콘을 앞에 (2026-12-02) */
 .blk-heading.is-place {
