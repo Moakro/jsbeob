@@ -8,6 +8,7 @@
   import SeriesBox from "./SeriesBox.svelte";
   import PublishToggle from "./PublishToggle.svelte";
   import ThemeRows from "../content/ThemeRows.svelte";
+  import ThemeChip from "../content/ThemeChip.svelte";
 
   let {
     id,
@@ -16,6 +17,7 @@
     series = null,
     themePoints = [],
     themeCurrent = null,
+    themeChip = null,
   }: {
     id: string;
     board: string;
@@ -25,6 +27,8 @@
     themePoints?: { id: string; name: string; color: string; icon: string; href: string | null }[];
     /** 테마 안 장소 화면에서 이 글이 그 장소 페이지일 때 — 목록에서 그 장소 줄 강조 */
     themeCurrent?: string | null;
+    /** 테마 소개·테마 안 글 화면: 제목 앞 지도 테마 칩(ThemeChip — 지도 서랍 머리의 테마 버튼과 같은 것) */
+    themeChip?: { label: string; color: string; href: string } | null;
   } = $props();
   const meta = BOARDS[board];
 
@@ -264,7 +268,14 @@
       </div>
     {/if}
     <header class="post-head">
-      <h1>{#if post.is_private && !showPrivacyBox}<span class="lock">🔒 비공개</span> {/if}{post.title}</h1>
+      {#if themeChip}
+        <div class="pv-title">
+          <ThemeChip label={themeChip.label} color={themeChip.color} href={themeChip.href} />
+          <h1>{#if post.is_private && !showPrivacyBox}<span class="lock">🔒 비공개</span> {/if}{post.title}</h1>
+        </div>
+      {:else}
+        <h1>{#if post.is_private && !showPrivacyBox}<span class="lock">🔒 비공개</span> {/if}{post.title}</h1>
+      {/if}
       <div class="byline">
         <span class="author">{post.author.display_name ?? "회원"}</span>
         {#if post.registered_by}<span class="reg" title="권한자에게만 보입니다">등록 {post.registered_by}</span>{/if}
@@ -465,6 +476,17 @@
     font-size: 1.6rem;
     line-height: 1.3;
     margin: 0 0 8px;
+  }
+  /* 제목 앞 지도 테마 칩 (2026-12-02) */
+  .pv-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+    margin: 0 0 8px;
+  }
+  .pv-title h1 {
+    margin: 0;
   }
   .byline {
     display: flex;

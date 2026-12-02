@@ -2,13 +2,14 @@
 // 자료실 틀 (2026-12-02) — 자료실의 모든 상세 화면(도서·장·주문·기타 자료 글·장소·지도 테마 소개·테마 안 장소)이 이 한 부품으로 그린다.
 // 탭 줄(current = 켜질 탭: 분류 key | "places") + 가운데 본문(slot) + 옆 목록(SideList — 좁은 화면에서는 아래 막대 '목록' 시트·위치 표시)
 // + 이전·다음(DocPager — 아래 막대 ‹ ›). 옆 목록이 없으면 본문만.
-// side 항목: { key, title, hanja?, sub?, href, on?, draft?, group?, sep? } — sep: 그 줄 위에 구분선(장소 탭 목록의 묶음 사이)
+// side 항목: { key, title, hanja?, sub?, href, on?, draft?, group?, sep?, marker?, theme? } — sep: 그 줄 위에 구분선(장소 탭 목록의 묶음 사이)
+// themePoints(+themeCurrent): 지도 테마 안 화면 — 옆 목록·모바일 목록 시트 = 그 테마 장소만, 지도 시트 첫 쪽과 같은 번호 줄(ThemeRows)
 import Base from "../../layouts/Base.astro";
 import ArchiveTabs from "./ArchiveTabs.astro";
 import DocPager from "./DocPager.astro";
 import SideList from "./SideList.astro";
-const { title, description, current, categories, side = [], sideLabel, sideHead = null, prev = null, next = null } = Astro.props;
-const split = side.length > 0;
+const { title, description, current, categories, side = [], sideLabel, sideHead = null, prev = null, next = null, themePoints = null, themeCurrent = null } = Astro.props;
+const split = side.length > 0 || !!themePoints?.length;
 ---
 
 <Base title={title} description={description} tight>
@@ -18,7 +19,7 @@ const split = side.length > 0;
     <div class="doc-main">
       <slot />
     </div>
-    {split && <SideList label={sideLabel} items={side} head={sideHead} />}
+    {split && <SideList label={sideLabel} items={side} head={sideHead} themePoints={themePoints?.length ? themePoints : null} themeCurrent={themeCurrent} />}
   </div>
   {(prev || next || split) && <DocPager prev={prev} next={next} />}
 </Base>

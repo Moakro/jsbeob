@@ -8,6 +8,8 @@
   import { confirmNavigate } from "../lib/confirm";
   import DotPager from "./DotPager.svelte";
   import ThemeRows from "./content/ThemeRows.svelte";
+  import ThemeChip from "./content/ThemeChip.svelte";
+  import PlaceMark from "./content/PlaceMark.svelte";
 
   interface Ref {
     kind: string;
@@ -29,7 +31,21 @@
   /** refs(자료) | feed(피드) | list(페이지 목록) */
   let tab = $state<"refs" | "feed" | "list">("refs");
   /** group: 묶음 제목(앞 항목과 다르면 제목 줄), draft: 비공개 배지 글자 — SideList 의 data-* 를 그대로 옮긴다 (2026-11-20) */
-  let pageList = $state<{ title: string; sub: string; href: string; on: boolean; group: string; draft: string; sep: boolean }[]>([]);
+  let pageList = $state<
+    {
+      title: string;
+      sub: string;
+      href: string;
+      on: boolean;
+      group: string;
+      draft: string;
+      sep: boolean;
+      mk: { color: string; icon: string } | null;
+      th: { label: string; color: string } | null;
+    }[]
+  >([]);
+  /** 지도 테마 안 화면의 목록 — 옆 목록과 같은 번호 줄(ThemeRows) (2026-12-02) */
+  let pageTheme = $state<{ current: string | null; points: { id: string; name: string; color: string; icon: string; href: string | null }[] } | null>(null);
   let pageListLabel = $state("목록");
   let narrow = $state(false);
   /** 페이지 목록 탭은 좁은 화면에서만(넓으면 옆에 목록이 있다) */
@@ -348,7 +364,7 @@
   // 소개 + 장소 페이지를 [data-theme-point] 묶음으로 이어 주므로 여기서 쪽마다 나눈다.
   /** name: 이 테마에서 보이는 이름, alias·page: 테마 안 덮어쓰기(없으면 null) */
   type ThemePoint = { id: string; name: string; color: string; icon: string; alias: string | null; page: { kind: string; id: string } | null };
-  let theme = $state<{ name: string; key: string; points: ThemePoint[] } | null>(null);
+  let theme = $state<{ name: string; color: string; key: string; points: ThemePoint[] } | null>(null);
   /** 모바일: 테마가 켜진 동안 아래로 내리면 닫지 않고 한 줄로 접는다 */
   let mini = $state(false);
 
@@ -366,6 +382,7 @@
     const post: string | null = d.post ?? null;
     const t = {
       name: String(d.label ?? ""),
+      color: String(d.color ?? ""),
       key: post ? keyOf("theme", post) : keyOf("tag", String(d.tag ?? "")),
       points: items.map((x) => ({ id: x.id, name: x.name ?? "", color: x.color ?? "", icon: x.icon ?? "", alias: x.alias ?? null, page: x.page ?? null })),
     };
@@ -805,7 +822,14 @@
         group: a.dataset.group ?? "",
         draft: a.dataset.draft ?? "",
         sep: a.dataset.sep !== undefined,
+        mk: a.dataset.mkIcon ? { color: a.dataset.mkColor ?? "", icon: a.dataset.mkIcon } : null,
+        th: a.dataset.themeLabel ? { label: a.dataset.themeLabel, color: a.dataset.themeColor ?? "" } : null,
       }));
+      try {
+        pageTheme = list.dataset.themePoints ? JSON.parse(list.dataset.themePoints) : null;
+      } catch {
+        pageTheme = null;
+      }
     }
     const mqNarrow = window.matchMedia("(max-width: 860px)");
     const syncNarrow = () => (narrow = mqNarrow.matches);
@@ -983,7 +1007,7 @@
           if (!justDragged && !(e.target as Element).closest("button")) mini = false;
         }}
       >
-        <button type="button" class="chip is-btn" onclick={() => goTo(0)}>{theme.name}</button>
+        <ThemeChip label={theme.name} color={theme.color} onclick={() => goTo(0)} />
         <span class="mini-cur">{active > 0 ? (current?.card?.title ?? theme.points[active - 1]?.name ?? "") : ""}</span>
         <button type="button" class="sd-arrow" aria-label="이전 장소" disabled={active <= 0} onclick={() => step(-1)}
           >‹</button
@@ -1012,11 +1036,11 @@
         <div class="sd-title">
           {#if current.card}
             <!-- 테마 서랍의 배지 = 지도 테마 이름, 누르면 첫 쪽(소개·장소 목록)으로(첫 쪽에서는 그대로) -->
-            {#if theme && current.card.label && (active === 0 || current.card.label === theme.name)}<button
-                type="button"
-                class="chip is-btn"
-                onclick={() => goTo(0)}>{theme.name}</button
-              >{:else if current.card.label}<span class="chip">{current.card.label}</span>{/if}
+            {#if theme && current.card.label && (active === 0 || current.card.label === theme.name)}<ThemeChip
+                label={theme.name}
+                color={theme.color}
+                onclick={() => goTo(0)}
+              />{:else if current.card.label}<span class="chip">{current.card.label}</span>{/if}
             <strong class="sd-page">{current.card.title}</strong>
             {#if current.card.title_hanja}<span class="hanja">({current.card.title_hanja})</span>{/if}
           {:else}
@@ -1068,6 +1092,12 @@
     {/if}
     {#if tab === "list" && showList}
       <div class="sd-body sd-pagelist">
+        {#if pageTheme}
+          <!-- 지도 테마 안 화면: 옆 목록·지도 시트 첫 쪽과 같은 번호 줄 -->
+          <div class="pl-theme" aria-label={pageListLabel}>
+            <ThemeRows points={pageTheme.points} current={pageTheme.current} direct />
+          </div>
+        {:else}
         <ul aria-label={pageListLabel}>
           {#each pageList as it, i (it.href)}
             {#if it.group && it.group !== pageList[i - 1]?.group}
@@ -1075,6 +1105,8 @@
             {/if}
             <li class:sep={it.sep}>
               <a href={it.href} data-direct="" aria-current={it.on ? "page" : undefined} class:on={it.on}>
+                {#if it.mk}<PlaceMark color={it.mk.color} icon={it.mk.icon} />{/if}
+                {#if it.th}<ThemeChip label={it.th.label} color={it.th.color} />{/if}
                 <span class="t">{it.title}</span>
                 {#if it.sub}<span class="sub">{it.sub}</span>{/if}
                 {#if it.draft}<span class="draft">{it.draft}</span>{/if}
@@ -1082,6 +1114,7 @@
             </li>
           {/each}
         </ul>
+        {/if}
       </div>
     {:else if tab === "feed" && feedTarget}
       <div class="sd-body sd-feed">
@@ -1291,6 +1324,18 @@
     min-height: 46px;
     padding: 0 12px;
     color: var(--color-ink);
+  }
+  .pl-theme :global(.th-rows) {
+    margin: 0;
+    border-top: 0;
+  }
+  .pl-theme :global(.th-rows li:last-child) {
+    border-bottom: 0;
+  }
+  .pl-theme :global(.th-rows a),
+  .pl-theme :global(.th-rows .row) {
+    min-height: 46px;
+    padding: 6px 12px 6px 9px;
   }
   .sd-pagelist a .t {
     flex: none;

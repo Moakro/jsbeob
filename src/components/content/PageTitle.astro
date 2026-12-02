@@ -1,7 +1,9 @@
 ---
 // as: 제목 태그(기본 h1). 같은 모양의 구역 제목이 필요하지만 h1은 따로 있을 때 "p" 등으로 바꾼다 (2026-11-12)
 // note: 제목 줄 오른쪽 끝에 붙는 작은 표기(예: 연혁의 1937~1997) — 글의 meta.title_note (2026-11-21)
-const { title, hanja, parent, sub, note = null, as: Tag = "h1" } = Astro.props;
+// theme: 제목 앞 지도 테마 칩 {label, color, href} — 테마 소개·테마 안 장소 화면 (2026-12-02, 지도 서랍 머리의 테마 버튼과 같은 ThemeChip)
+import ThemeChip from "./ThemeChip.svelte";
+const { title, hanja, parent, sub, note = null, theme = null, as: Tag = "h1" } = Astro.props;
 // 배지 안에서는 바깥 괄호를 뗀다 — '(1937~1997)' → '1937~1997'
 const noteText = note ? String(note).replace(/^\s*\((.*)\)\s*$/, "$1") : null;
 ---
@@ -11,6 +13,11 @@ const noteText = note ? String(note).replace(/^\s*\((.*)\)\s*$/, "$1") : null;
     <a class="parent" href={parent.href}>
       {parent.label}
     </a>
+  )}
+  {theme && (
+    <span class="pt-chip">
+      <ThemeChip label={theme.label} color={theme.color} href={theme.href} />
+    </span>
   )}
   <Tag class="pt-h">
     {title} {hanja && <span class="hanja">{hanja}</span>}
@@ -42,6 +49,10 @@ const noteText = note ? String(note).replace(/^\s*\((.*)\)\s*$/, "$1") : null;
     flex-basis: 100%;
     font-size: 0.85rem;
     color: var(--color-muted);
+  }
+  .pt-chip {
+    align-self: center;
+    display: inline-flex;
   }
   .pt-h {
     margin: 0;
