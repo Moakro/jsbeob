@@ -98,14 +98,14 @@ const initialPoint = onMap.some((p) => p.id === wantPoint) ? wantPoint : "";
     height: 100dvh;
     background: #1b1714;
   }
-  /* ＋ 버튼(IntakeFab, 오른쪽 아래 56px)이 보일 때만 지도 버튼 묶음을 그 위로 — 버튼 위 12px 여유.
+  /* ＋ 버튼(IntakeFab, 오른쪽 아래 56px)이 보일 때만 지도 버튼 묶음을 그 위로 — 버튼 위 24px 여유.
      ＋ 버튼이 숨는 조건(서랍·모달·사진 보기)은 IntakeFab 과 같게 두어, 서랍이 열린 동안의 위치는 그대로다 (2026-12-02) */
   :global(body:has(.ifab-wrap):not(:has(.mf-back, .iv, aside.sd, [aria-modal="true"]))) .map-full {
-    --km-bottom-lift: calc(60px + env(safe-area-inset-bottom, 0px));
+    --km-bottom-lift: calc(72px + env(safe-area-inset-bottom, 0px));
   }
   @media (max-width: 860px) {
     :global(body:has(.ifab-wrap):not(:has(.mf-back, .iv, aside.sd, [aria-modal="true"]))) .map-full {
-      --km-bottom-lift: calc(52px + env(safe-area-inset-bottom, 0px));
+      --km-bottom-lift: calc(64px + env(safe-area-inset-bottom, 0px));
     }
   }
   .map-full :global(.map-container),
