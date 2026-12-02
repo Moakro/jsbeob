@@ -50,3 +50,11 @@ export function ddayLabel(
   const days = Math.round((Date.parse(`${next}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400e3);
   return `D-${days}`;
 }
+
+/** 일정이 다 끝났는지 — 배지가 '일정'이 되는 것과 같은 기준(한국 날짜) (2026-12-02 오너: 끝난 일정은 회색) */
+export function periodEnded(
+  p: { start: string; end?: string | null; ranges?: { start: string; end?: string | null }[] },
+  today = kstToday(),
+) {
+  return ddayLabel(p, today) === "일정";
+}

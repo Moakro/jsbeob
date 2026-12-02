@@ -4,7 +4,7 @@
 
 <script lang="ts">
   import { LEVEL } from "../../data/levels";
-  import { ddayLabel } from "../../data/date-text";
+  import { ddayLabel, periodEnded } from "../../data/date-text";
   // 소식 목록(쪽 번호) — 공지(고정)·일정 표시. 고르면 onpick(id).
   // 복원(2026-11-01): 배포본 SSR(NewsRows 청크)·클라이언트(_astro/NewsList.*.js) 기준.
   import { onMount, untrack } from "svelte";
@@ -86,6 +86,16 @@
   );
   const adminWrite = $derived(showWrite && (me?.level ?? 0) >= LEVEL.ADMIN);
 
+  // 끝난 일정(배지 '일정'과 같은 기준, 브라우저의 한국 날짜) — 회색 (2026-12-02 오너)
+  const ended = $derived(rows.map((n) => !!n.period && periodEnded(n.period)));
+  // 일정 탭: 임박한 일정 → 끝난 일정으로 바뀌는 자리에 구분선 하나. 경계가 쪽 맨 위면 없음 (2026-12-02 오너)
+  const splitAt = $derived.by(() => {
+    if (tab !== "schedule") return -1;
+    const past = (i: number) => ended[i] && !rows[i].is_pinned;
+    for (let i = 1; i < rows.length; i++) if (past(i) && !past(i - 1)) return i;
+    return -1;
+  });
+
   /** 현재 쪽 주변 최대 5쪽 */
   const nums = $derived.by(() => {
     const from = Math.max(1, Math.min(page - 2, pages - 4));
@@ -118,8 +128,8 @@
     <p class="state">아직 올라온 소식이 없습니다.</p>
   {:else}
     <ul class:dim={loading}>
-      {#each rows as n (n.id)}
-        <li class:on={n.id === current} class:is-hidden={n.is_hidden}>
+      {#each rows as n, i (n.id)}
+        <li class:on={n.id === current} class:is-hidden={n.is_hidden} class:ended={ended[i]} class:split={i === splitAt}>
           <button
             type="button"
             aria-current={n.id === current ? "true" : undefined}
@@ -208,6 +218,10 @@
   li + li {
     border-top: 1px solid var(--color-rule);
   }
+  /* 일정 탭: 임박한 일정과 끝난 일정 사이 구분선 하나 — 서재 도서 상자(LibPager)의 법종교/나머지 도서 구분과 같은 선 */
+  li.split {
+    border-top-color: var(--color-faint);
+  }
   li button {
     display: flex;
     align-items: center;
@@ -264,6 +278,12 @@
   small.period {
     color: var(--color-secondary);
     font-weight: 700;
+  }
+  /* 끝난 일정 — 배지·제목·날짜를 흐린 글자색으로 (2026-12-02 오너) */
+  li.ended .sched,
+  li.ended:not(.on) .t,
+  li.ended small.period {
+    color: var(--color-muted);
   }
   /* 숨긴 글 — 오리알터 피드(OrialterFeed .post.is-hidden·.hidden-tag)와 같은 표시 (2026-11-28) */
   .is-hidden {
