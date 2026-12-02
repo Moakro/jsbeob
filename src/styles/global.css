@@ -271,6 +271,43 @@ img {
 .blk-heading:first-child {
   margin-top: 0;
 }
+/* 장소 제목 — 소제목 다음에 지도 블록이 오면 글씨를 키우고 그 장소의 지도 마커 아이콘을 앞에 (2026-12-02) */
+.blk-heading.is-place {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  font-size: 1.4rem;
+}
+.ph-mk {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  box-shadow: 0 1px 4px #00000059;
+}
+.ph-mk.is-doc {
+  border-color: #4a4038;
+  color: #4a4038;
+}
+/* 본문 속 주석 번호 [n] — 누르면 자료 서랍에 그 주석 (2026-12-02) */
+a.fn-ref {
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+a.fn-ref sup {
+  font-size: 0.72em;
+  line-height: 0;
+}
+a.fn-ref:hover {
+  text-decoration: underline;
+}
 /* 경전 절 블록 (2026-11-14, 옛 화은당실기 정적 페이지 모양을 이어받음) */
 .blk-verse {
   margin-bottom: 28px;

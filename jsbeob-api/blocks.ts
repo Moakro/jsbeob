@@ -3,6 +3,7 @@
 // 대부분 생략되었다(tsconfig strict:false). 동작은 배포본과 같다.
 import { BOARD_LABEL, PRIVATE_BOARDS_SQL } from "./boards";
 import { periodText } from "../src/data/date-text";
+import { iconPath } from "../src/lib/map-categories";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -350,8 +351,19 @@ export async function pointStyles(db, ids) {
     if (cur) cur.tags.push(r.id);
     else out.set(r.pid, { color: r.color, icon: r.icon, tags: [r.id] });
   }
+  // 장소별 아이콘 덮어쓰기(map_points.icon, 2026-12-02) — 색은 태그 색, 태그가 없으면 기본 회색
+  // 덮어쓴 장소는 몇 개뿐이라 전부 읽어 거른다(바인딩 개수 제한을 늘리지 않게)
+  const want = new Set(ids);
+  const ov = await db.prepare("SELECT id, icon FROM map_points WHERE icon IS NOT NULL AND icon <> ''").all();
+  for (const r of ov.results ?? []) {
+    if (!want.has(r.id)) continue;
+    const cur = out.get(r.id);
+    if (cur) cur.icon = r.icon;
+    else out.set(r.id, { color: POINT_DEFAULT_COLOR, icon: r.icon, tags: [] });
+  }
   return out;
 }
+const POINT_DEFAULT_COLOR = "#7A8592";
 const PLACE_LABEL = { jeongak: "전각", landmark: "성지·유적", branch: "지부·분원", etc: "장소" };
 /** 책의 장 주소 — 장 slug 가 "책slug-" 로 시작하면 그 뒤만 쓴다 (예: hwaeundang-silgi-1 → /archive/book/hwaeundang-silgi/1/) */
 export function chapterPath(kind, bookSlug, chapSlug) {
@@ -464,14 +476,63 @@ function paras(t) {
 /** 일정 날짜 표시 — 2026.12.05(토), 기간은 2026.12.05(토) ~ 12.07(월), 해가 바뀌면 끝 날짜에도 연도 (2026-11-27)
  *  규칙은 src/data/date-text.ts (사이트 최근글 목록과 공용) */
 export const scheduleDateText = (b) => periodText(b);
+/** 문단 나누기 — paras 와 같은 규칙 */
+const splitParas = (t) => t.replace(/\r\n/g, "\n").split(/\n\s*\n/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.trim());
+const NOTE_RE = /^\[(\d{1,3})\]\s/;
+/** 이 글의 주석 번호 — 글(텍스트 블록) 안에 '[n] …'으로 시작하는 문단이 있는 번호만 (2026-12-02) */
+function noteNumbers(blocks) {
+  const out = new Set();
+  for (const b of blocks) {
+    if (b.type !== "text" || !b.text) continue;
+    for (const p of splitParas(b.text)) {
+      const m = NOTE_RE.exec(p);
+      if (m) out.add(String(Number(m[1])));
+    }
+  }
+  return out;
+}
+/** 텍스트 블록 — 주석 문단에는 앵커 id, 본문 속 [n] 은 주석 서랍을 여는 위첨자 */
+function textParas(t, notes) {
+  if (!notes.size) return paras(t);
+  return splitParas(t).map((p) => {
+    const m = NOTE_RE.exec(p);
+    const n = m ? String(Number(m[1])) : "";
+    if (m && notes.has(n)) return `<p class="fn-note" id="fn-${n}">${esc(p).replace(/\n/g, "<br>")}</p>`;
+    const body = esc(p).replace(/\[(\d{1,3})\]/g, (all, d) => {
+      const k = String(Number(d));
+      return notes.has(k) ? `<a class="fn-ref" href="#fn-${k}" data-note="${k}"><sup>[${k}]</sup></a>` : all;
+    });
+    return `<p>${body.replace(/\n/g, "<br>")}</p>`;
+  }).join("");
+}
+/** 장소 제목 — 소제목 바로 뒤에 지도 블록이 오고(사이에 글 블록만 있어도) 소제목에 그 장소 이름이 들어 있으면 그 장소 (2026-12-02)
+ *  이름 조건: 전각 페이지 끝의 '배례법' + 위치 지도처럼 장소 이름이 아닌 소제목은 그대로 둔다 */
+function placeOfHeading(blocks, i, ctx) {
+  for (let j = i + 1; j < blocks.length; j++) {
+    const b = blocks[j];
+    if (b.type === "text") continue;
+    if (b.type !== "map") return null;
+    const p = b.point ? ctx.points.get(b.point) : void 0;
+    const name = (p?.name ?? "").trim();
+    return p && p.visible && name && (blocks[i].text ?? "").includes(name) ? p : null;
+  }
+  return null;
+}
+function markerSpan(p) {
+  const doc = p.icon === "doc";
+  return `<span class="ph-mk${doc ? " is-doc" : ""}" style="background:${esc(doc ? "#fff" : p.color ?? "#7A8592")}" aria-hidden="true"><svg viewBox="0 -960 960 960" width="18" height="18"><path fill="currentColor" d="${iconPath(p.icon)}"/></svg></span>`;
+}
 export function renderBlocks(blocks, ctx) {
-  return blocks.map((b) => {
+  const notes = noteNumbers(blocks);
+  return blocks.map((b, i) => {
     const idAttr = ` id="b-${esc(b.id)}"`;
     if (b.type === "heading") {
+      const place = placeOfHeading(blocks, i, ctx);
+      if (place) return `<h3 class="blk blk-heading is-place"${idAttr}>${markerSpan(place)}${esc(b.text ?? "")}</h3>`;
       return `<h3 class="blk blk-heading"${idAttr}>${esc(b.text ?? "")}</h3>`;
     }
     if (b.type === "text") {
-      return `<section class="blk blk-text"${idAttr}>${b.text ? paras(b.text) : ""}</section>`;
+      return `<section class="blk blk-text"${idAttr}>${b.text ? textParas(b.text, notes) : ""}</section>`;
     }
     if (b.type === "verse") {
       const label = b.label ? `<h3 class="vlabel">${esc(b.label)}</h3>` : "";
