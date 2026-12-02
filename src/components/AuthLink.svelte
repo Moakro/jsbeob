@@ -7,6 +7,8 @@
   import { confirmDialog } from "../lib/confirm";
   import { SHOW_OLD_BADGE } from "../data/site-nav";
 
+  // active: 내 계정·사이트 관리·올림함 화면 — 상단 메뉴 .active 와 같은 강조를 계정 버튼에 (2026-12-02, resolveSection 'account'·'admin')
+  let { active = false }: { active?: boolean } = $props();
   let user = $state<MeUser | null>(null);
   let loaded = $state(false);
   let open = $state(false);
@@ -81,6 +83,7 @@
       aria-haspopup="menu"
       aria-expanded={open}
       class:has-rep={!!user.reports_open}
+      class:active
       aria-label={`내 계정 메뉴${user.reports_open ? ` (처리 전 신고 ${user.reports_open}건)` : ""}${user.help_new ? ` (새 문의 ${user.help_new}건)` : ""}`}
       bind:this={buttonEl}
       onclick={() => (open = !open)}
@@ -193,6 +196,11 @@
     border: 1px solid var(--color-rule);
     background: none;
     cursor: pointer;
+  }
+  /* 지금 계정 쪽 화면 — 상단 메뉴 .active 와 같은 색(primary 테 + primary-bg 바탕 고리) */
+  .auth-avatar.active {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-bg);
   }
   .auth-avatar:focus-visible {
     outline: 2px solid var(--color-primary);

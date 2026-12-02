@@ -2,10 +2,13 @@
 import { DEFAULT_LIBRARY_CATEGORIES, catHref } from "../../lib/content";
 import SubTabs from "./SubTabs.astro";
 const { current, categories = DEFAULT_LIBRARY_CATEGORIES } = Astro.props;
+// 순서: 전체 · 왼쪽 열 분류(도서·주문) · 장소 · 오른쪽 열 분류(기타 자료) — 자료실 '전체' 상자 배치와 같게 (2026-12-02 오너 결정)
+const tab = (c) => ({ label: c.label, href: catHref(c.key), on: c.key === current });
 const items = [
   { label: "전체", href: "/archive/", on: current === "all" },
-  ...categories.map((c) => ({ label: c.label, href: catHref(c.key), on: c.key === current })),
+  ...categories.filter((c) => c.place !== "side").map(tab),
   { label: "장소", href: "/archive/places/", on: current === "places" },
+  ...categories.filter((c) => c.place === "side").map(tab),
 ];
 ---
 

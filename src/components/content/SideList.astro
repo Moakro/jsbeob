@@ -9,15 +9,34 @@ import ThemeRows from "./ThemeRows.svelte";
 // marker: 장소 줄 앞 지도 마커 표시(PlaceMark), theme: 테마 줄 제목 앞 지도 테마 칩(ThemeChip) — 장소 탭 목록과 같은 줄 (2026-12-02)
 // themePoints: 지도 테마 안 화면 — 목록 대신 지도 시트 첫 쪽과 같은 번호 줄(ThemeRows, 번호 = 지도 마커 번호), themeCurrent = 지금 장소 id.
 //   모바일 목록 시트(RefDrawer)도 data-theme-points 로 같은 ThemeRows 를 그린다.
-const { label, items = [], draftLabel, head = null, themePoints = null, themeCurrent = null } = Astro.props;
+//   themeHead: 번호 줄 위 테마 줄 {title, href, on, theme:{label,color}} — 장소 탭 목록의 테마 줄과 같은 줄 (2026-12-02)
+const { label, items = [], draftLabel, head = null, themePoints = null, themeCurrent = null, themeHead = null } = Astro.props;
 const themeData = themePoints
-  ? JSON.stringify({ current: themeCurrent, points: themePoints.map(({ id, name, color, icon, href }) => ({ id, name, color, icon, href })) })
+  ? JSON.stringify({ current: themeCurrent, head: themeHead, points: themePoints.map(({ id, name, color, icon, href }) => ({ id, name, color, icon, href })) })
   : void 0;
 ---
 
 <aside class="side" aria-label={label} data-page-list data-list-label={label} data-theme-points={themeData}>
   {themePoints ? (
     <div class="list th">
+      {themeHead && (
+        <ul class="th-head">
+          <li>
+            <a
+              href={themeHead.href}
+              class:list={[{ on: themeHead.on }]}
+              aria-current={themeHead.on ? "page" : void 0}
+              data-title={themeHead.title}
+              data-theme-label={themeHead.theme.label}
+              data-theme-color={themeHead.theme.color}
+            >
+              <ThemeChip label={themeHead.theme.label} color={themeHead.theme.color} />
+              <span class="t">{themeHead.title}</span>
+              <span class="chev" aria-hidden="true">›</span>
+            </a>
+          </li>
+        </ul>
+      )}
       <ThemeRows points={themePoints} current={themeCurrent} />
     </div>
   ) : (
@@ -101,6 +120,12 @@ const themeData = themePoints
   .list.th :global(.th-rows) {
     margin: 0;
     border-top: 0;
+  }
+  .th-head {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-bottom: 1px solid var(--color-rule);
   }
   .list.th :global(.th-rows li:last-child) {
     border-bottom: 0;

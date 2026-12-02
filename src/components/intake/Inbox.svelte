@@ -2,6 +2,7 @@
   // 올림함 목록 (/editor/inbox/) — 편집진 공용, 누가 올렸는지 표시 (2026-11-27 올림함 0단계, 결정 14)
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
+  import SubTabs from "../content/SubTabs.svelte";
   import {
     HINT_LABEL,
     KIND_LABEL,
@@ -98,10 +99,18 @@
       <button type="button" class="btn btn-primary" onclick={() => window.dispatchEvent(new CustomEvent(INTAKE_OPEN))}>＋ 올리기</button>
     </div>
     <p class="lead">편집진이 올린 공문·사진·메모를 모아 둡니다. 사진·PDF·메모는 AI 가 1~2분 안에 일정·소식 초안을 만들어 둡니다(초안 준비). 한 건을 열어 원본과 대조해 고친 뒤 게시하거나 버립니다.</p>
-    <div class="tabs" role="tablist">
-      {#each TABS as t}
-        <button type="button" role="tab" aria-selected={tab === t.v} class:on={tab === t.v} onclick={() => setTab(t.v)}>{t.label}</button>
-      {/each}
+    <!-- 사이트 공용 탭 줄(SubTabs) — 2026-12-02 점검 합치기 ②. 누르면 지금처럼 주소 이동 없이 목록만 바꾼다 -->
+    <div class="tabs-row">
+      <SubTabs
+        label="올림함 보기"
+        items={TABS.map((t) => ({
+          label: t.label,
+          href: t.v === "open" ? INBOX_PATH : `${INBOX_PATH}?tab=${t.v}`,
+          on: tab === t.v,
+          value: t.v,
+        }))}
+        onselect={(t) => setTab(t.value as Tab)}
+      />
     </div>
     {#if error}<p class="err">{error}</p>{/if}
     {#if !items.length && !loading}
@@ -178,27 +187,8 @@
     font-size: 0.9rem;
     margin: 8px 0 16px;
   }
-  .tabs {
-    display: flex;
-    gap: 4px;
-    border-bottom: 1px solid var(--color-rule);
+  .tabs-row {
     margin-bottom: 8px;
-    overflow-x: auto;
-  }
-  .tabs button {
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: none;
-    padding: 8px 14px;
-    font: inherit;
-    font-weight: 600;
-    color: var(--color-muted);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .tabs button.on {
-    color: var(--color-primary);
-    border-bottom-color: var(--color-primary);
   }
   .list {
     list-style: none;

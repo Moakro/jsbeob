@@ -1,0 +1,11 @@
+---
+// 계정 화면 탭 줄 — 내 계정·정보 설정 (2026-12-02 오너 결정, 이미 있는 계정 화면만). current = "account" | "nickname"
+import SubTabs from "./SubTabs.astro";
+const { current } = Astro.props;
+const items = [
+  { label: "내 계정", href: "/account/", on: current === "account" },
+  { label: "정보 설정", href: "/account/nickname", on: current === "nickname" },
+];
+---
+
+<SubTabs label="계정" items={items} />

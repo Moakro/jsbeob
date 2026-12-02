@@ -75,7 +75,8 @@ export const ADMIN_SECTION: SectionDef = {
   slug: "admin",
   label: "관리자",
   href: "/admin/",
-  prefixes: ["/admin/"],
+  // 올림함(/editor/inbox/)도 계정 메뉴 쪽 도구 화면 — 머리 계정 버튼을 켠다 (2026-12-02)
+  prefixes: ["/admin/", "/editor/"],
 };
 
 /** URL 경로가 속한 섹션 판정 (완전 중립 페이지는 null). */

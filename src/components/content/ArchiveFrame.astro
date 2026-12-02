@@ -8,7 +8,7 @@ import Base from "../../layouts/Base.astro";
 import ArchiveTabs from "./ArchiveTabs.astro";
 import DocPager from "./DocPager.astro";
 import SideList from "./SideList.astro";
-const { title, description, current, categories, side = [], sideLabel, sideHead = null, prev = null, next = null, themePoints = null, themeCurrent = null } = Astro.props;
+const { title, description, current, categories, side = [], sideLabel, sideHead = null, prev = null, next = null, themePoints = null, themeCurrent = null, themeHead = null } = Astro.props;
 const split = side.length > 0 || !!themePoints?.length;
 ---
 
@@ -19,7 +19,7 @@ const split = side.length > 0 || !!themePoints?.length;
     <div class="doc-main">
       <slot />
     </div>
-    {split && <SideList label={sideLabel} items={side} head={sideHead} themePoints={themePoints?.length ? themePoints : null} themeCurrent={themeCurrent} />}
+    {split && <SideList label={sideLabel} items={side} head={sideHead} themePoints={themePoints?.length ? themePoints : null} themeCurrent={themeCurrent} themeHead={themeHead} />}
   </div>
   {(prev || next || split) && <DocPager prev={prev} next={next} />}
 </Base>

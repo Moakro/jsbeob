@@ -15,13 +15,15 @@ const known = BOARDS[board];
 if (known?.base) return Astro.redirect(postHref(board, id), 301);
 // 관리 화면에서 만든 게시판(2026-11-16)은 설정에서 이름을 가져온다
 const asModal = board === "orialter" || board === "news";
+// 공유 미리보기 — 팝업으로 여는 게시판 글도 그 글의 제목·요약·첫 사진으로 (2026-11-21)
+// 글의 실제 게시판이 주소와 다르면(다른 게시판 글 id) 제 주소로 301 (2026-12-02). 읽지 못한 글은 지금처럼 그린다
+const og = await getPostMeta(Astro.request, id as string).catch(() => null);
+if (og?.board && og.board !== board) return Astro.redirect(postHref(og.board, id as string, og.category), 301);
 // 목록 게시판 글(문의 등)은 목록 화면의 제목·'전체 | 내 글' 탭 줄을 위에 그대로 둔다 (2026-12-02) — 그래서 기본 게시판도 설정을 읽는다
 const cfg = asModal ? null : await getBoardConfig(Astro.request, board).catch(() => null);
 if (!known && !cfg) return Astro.redirect("/community/");
 const meta = { label: (cfg?.label ?? known?.label) as string };
 const hasMineTab = !!cfg?.options?.private_posts;
-// 공유 미리보기 — 팝업으로 여는 게시판 글도 그 글의 제목·요약·첫 사진으로 (2026-11-21)
-const og = asModal ? await getPostMeta(Astro.request, id as string) : null;
 const boardLabel = board === "news" ? "소식" : "오리알터";
 ---
 

@@ -11,6 +11,7 @@
   import { confirmDialog } from "../../lib/confirm";
   import { HEADER_NAV } from "../../data/site-nav";
   import MediaLibrary from "../MediaLibrary.svelte";
+  import SubTabs from "../content/SubTabs.svelte";
   import AdminContentList from "./AdminContentList.svelte";
   import LibraryCategories from "./LibraryCategories.svelte";
   import AdminEditor from "./AdminEditor.svelte";
@@ -137,23 +138,23 @@
 {:else if (me.level ?? 0) < LEVEL.ADMIN}
   <p>운영자만 사용할 수 있는 화면입니다.</p>
 {:else}
-  <nav class="tabs">
-    {#each SECTION_TABS as t (t.key)}
-      {#if t.enabled}
-        <a href={`#${t.key}`} class:on={activeTab === t.key}>{t.label}</a>
-      {:else}
-        <span class="off" aria-disabled="true">{t.label}</span>
-      {/if}
-    {/each}
-    <span class="sep" aria-hidden="true"></span>
-    {#each EXTRA_TABS as t (t.key)}
-      <a href={`#${t.key}`} class:on={activeTab === t.key}
-        >{t.label}{#if t.key === "reports" && reportsOpen}<span class="tab-badge" aria-label={`처리 전 ${reportsOpen}건`}
-            >{reportsOpen}</span
-          >{/if}</a
-      >
-    {/each}
-  </nav>
+  <!-- 관리 화면 탭도 사이트 공용 탭 줄(SubTabs) — 2026-12-02 점검 합치기 ② -->
+  <div class="tabs-row">
+    <SubTabs
+      label="사이트 관리"
+      items={[
+        ...SECTION_TABS.map((t) => ({ label: t.label, href: `#${t.key}`, on: activeTab === t.key, off: !t.enabled })),
+        ...EXTRA_TABS.map((t, i) => ({
+          label: t.label,
+          href: `#${t.key}`,
+          on: activeTab === t.key,
+          sep: i === 0,
+          badge: t.key === "reports" ? reportsOpen : null,
+          badgeLabel: t.key === "reports" ? `처리 전 ${reportsOpen}건` : undefined,
+        })),
+      ]}
+    />
+  </div>
   {#key route.key}
     {#if route.view === "edit"}
       <AdminEditor type={route.type} id={route.id} section={route.section} parent={route.parent} />
@@ -198,56 +199,10 @@
 {/if}
 
 <style>
-  .tabs {
-    display: flex;
-    gap: 4px;
-    border-bottom: 1px solid var(--color-rule);
+  .tabs-row {
     margin-bottom: 18px;
-    flex-wrap: wrap;
-  }
-  .tabs a {
-    padding: 8px 14px;
-    color: var(--color-muted);
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-    font-weight: 600;
-  }
-  .tabs a:hover {
-    text-decoration: none;
-    color: var(--color-fg);
-  }
-  .tabs a.on {
-    color: var(--color-primary);
-    border-bottom-color: var(--color-primary);
-  }
-  .tabs .off {
-    padding: 8px 14px;
-    color: var(--color-muted);
-    opacity: 0.45;
-    font-weight: 600;
-    cursor: default;
-  }
-  .tabs .sep {
-    width: 1px;
-    align-self: center;
-    height: 18px;
-    margin: 0 6px;
-    background: var(--color-rule);
   }
   .dim {
     color: var(--color-muted);
-  }
-  .tab-badge {
-    display: inline-block;
-    min-width: 18px;
-    margin-left: 5px;
-    padding: 0 5px;
-    border-radius: 999px;
-    background: var(--color-primary);
-    color: #fff;
-    font-size: 0.72rem;
-    font-weight: 700;
-    line-height: 18px;
-    text-align: center;
   }
 </style>
