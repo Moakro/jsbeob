@@ -13,6 +13,7 @@
     "dev:login": "node scripts/dev-login.mjs",
     "test:intake": "node scripts/test-intake.mjs",
     "test:guest-help": "node scripts/test-guest-help.mjs",
+    "test:content": "node scripts/test-content.mjs",
     "library:sync": "node scripts/library-sync.mjs",
     "test:library-sync": "node scripts/test-library-sync.mjs",
     "library:export-scripture": "node scripts/library-export-scripture.mjs",
