@@ -398,7 +398,7 @@ async function publicPlaceIndex(req, env, ctx) {
   ).bind(...OUTSIDE_POINT_KINDS).all();
   const outside = new Set((pts.results ?? []).map((r) => r.place_id));
   if (!outside.size) return json({ items: [] });
-  const rs = await env.DB.prepare(`SELECT id, slug, kind, name, name_hanja, status FROM places WHERE ${visSql(vis)} ORDER BY sort_order, name`).all();
+  const rs = await env.DB.prepare(`SELECT id, slug, kind, name, name_hanja, status, created_at FROM places WHERE ${visSql(vis)} ORDER BY sort_order, name`).all();
   const places = (rs.results ?? []).filter((p) => outside.has(p.id));
   if (!places.length) return json({ items: [] });
   const byId = new Map(places.map((p) => [p.id, p]));
@@ -417,7 +417,7 @@ async function publicPlaceIndex(req, env, ctx) {
   const add = (p, group) => {
     done.add(p.id);
     const st = placeStyle.get(p.id) ?? DOC_MARKER;
-    items.push({ id: p.id, slug: p.slug, kind: p.kind, name: p.name, name_hanja: p.name_hanja, status: p.status, href: refHref("place", p), color: st.color, icon: st.icon, group });
+    items.push({ id: p.id, slug: p.slug, kind: p.kind, name: p.name, name_hanja: p.name_hanja, status: p.status, created_at: p.created_at, href: refHref("place", p), color: st.color, icon: st.icon, group });
   };
   for (const r of tr.results ?? []) {
     const plid = pointOf.get(r.pid);
