@@ -12,6 +12,7 @@ import NewsModal from "../board/NewsModal.svelte";
 import NewsRows from "../board/NewsRows.astro";
 import NewsPendingBadge from "../board/NewsPendingBadge.astro";
 import HelpBox from "../board/HelpBox.svelte";
+import CommunityTabs from "./CommunityTabs.astro";
 import { listRecentNews, listRecentPhotos } from "../../lib/content";
 const {
   openId = null,
@@ -39,33 +40,15 @@ const preloads = [
   // 소식 글 창의 공유 버튼이 기다리는 게시판 설정(NewsModal 의 api.board("news"))
   ...(newsOpenId ? ["/api/boards/news"] : []),
 ];
-const MTABS = [
-  { key: "feed", label: "오리알터" },
-  { key: "news", label: "소식" },
-  { key: "album", label: "앨범" },
-  { key: "members", label: "회원" },
-];
+// 소식 글 주소로 들어오면 좁은 화면 탭이 '소식'으로 켜진다(#news 와 같은 칸, 2026-12-02)
+const startTab = newsOpenId ? "news" : "feed";
 ---
 
 <Base title={title} description={description} image={image} ogType={ogType} tight>
   {preloads.map((u) => <link slot="head" rel="preload" as="fetch" href={u} crossorigin="anonymous" />)}
   <h1 class="sr-only">도생광장</h1>
-  <nav class="cm-mtabs" role="tablist" aria-label="도생광장">
-    {MTABS.map((t, i) => (
-      <button
-        type="button"
-        role="tab"
-        id={`cm-tab-${t.key}`}
-        aria-controls={`cm-panel-${t.key}`}
-        aria-selected={i === 0 ? "true" : "false"}
-        data-mtab={t.key}
-      >
-        {" "}
-        {t.label}{" "}
-      </button>
-    ))}
-  </nav>
-  <div class="cm-split" data-active="feed">
+  <CommunityTabs current={startTab} />
+  <div class="cm-split" data-active={startTab} data-start={startTab}>
     <div class="cm-feed" id="cm-panel-feed" role="tabpanel" aria-labelledby="cm-tab-feed">
       <OrialterSearch client:load /> <OrialterFeed client:load openId={openId} />
     </div>
@@ -154,12 +137,13 @@ const MTABS = [
     u = [...document.querySelectorAll(".cm-mtabs [data-mtab]")],
     n = u.map((e) => e.dataset.mtab),
     h = window.matchMedia("(max-width: 860px)");
-  function i(e, t = 0, c = !0) {
+  // k: 주소(#탭)를 바꿀지 — 글 주소로 들어와 시작 탭을 켤 때는 주소를 그대로 둔다(#b-블록 유지)
+  function i(e, t = 0, c = !0, k = !0) {
     if (!a || !n.includes(e)) return;
     ((a.dataset.active = e), u.forEach((s) => s.setAttribute("aria-selected", String(s.dataset.mtab === e))));
     const l = `${location.pathname}${location.search}${e === "feed" ? "" : `#${e}`}`;
     if (
-      (history.replaceState(history.state, "", l),
+      (k && history.replaceState(history.state, "", l),
       t &&
         !matchMedia("(prefers-reduced-motion: reduce)").matches &&
         (a.classList.remove("slide-l", "slide-r"),
@@ -172,9 +156,10 @@ const MTABS = [
     }
   }
   u.forEach((e) =>
-    e.addEventListener("click", () =>
-      i(e.dataset.mtab, Math.sign(n.indexOf(e.dataset.mtab) - n.indexOf(a?.dataset.active ?? "feed"))),
-    ),
+    e.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      i(e.dataset.mtab, Math.sign(n.indexOf(e.dataset.mtab) - n.indexOf(a?.dataset.active ?? "feed")));
+    }),
   );
   const f = (e) => {
       e === "news"
@@ -184,7 +169,11 @@ const MTABS = [
     },
     v = () => {
       const e = location.hash.slice(1);
-      h.matches ? i(n.includes(e) ? e : "feed", 0, !1) : E && n.includes(e) && e !== "feed" && f(e);
+      h.matches
+        ? n.includes(e)
+          ? i(e, 0, !1)
+          : i(a?.dataset.start ?? "feed", 0, !1, E)
+        : E && n.includes(e) && e !== "feed" && f(e);
     };
   let E = !1;
   v();
@@ -347,48 +336,7 @@ const MTABS = [
     height: 100%;
     object-fit: cover;
   }
-  .cm-mtabs {
-    display: none;
-  }
   @media (max-width: 860px) {
-    .cm-mtabs {
-      position: sticky;
-      top: var(--header-h);
-      z-index: 40;
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      margin: -14px calc(-1 * var(--gutter)) 12px;
-      background: var(--color-surface);
-      border-bottom: 1px solid var(--color-rule);
-      transition: top 0.28s ease;
-    }
-    :global(body:has(.masthead.is-hidden)) .cm-mtabs {
-      top: 0;
-    }
-    .cm-mtabs button {
-      position: relative;
-      height: 48px;
-      border: 0;
-      background: none;
-      font: inherit;
-      font-size: 0.98rem;
-      font-weight: 600;
-      color: var(--color-muted);
-      cursor: pointer;
-    }
-    .cm-mtabs button[aria-selected="true"] {
-      color: var(--color-ink);
-      font-weight: 700;
-    }
-    .cm-mtabs button[aria-selected="true"]:after {
-      content: "";
-      position: absolute;
-      left: 14%;
-      right: 14%;
-      bottom: -1px;
-      height: 3px;
-      background: var(--color-ink);
-    }
     .cm-split {
       display: block;
       margin-top: 0;

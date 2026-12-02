@@ -6,6 +6,7 @@ import Prose from "../../../components/content/Prose.astro";
 import LegacySide from "../../../components/legacy/LegacySide.astro";
 import LegacySubTitle from "../../../components/legacy/LegacySubTitle.astro";
 import SubTabs from "../../../components/content/SubTabs.astro";
+import DocPager from "../../../components/content/DocPager.astro";
 import {
   getLegacy,
   legacyCategories,
@@ -62,6 +63,13 @@ const walk = (c: any, depth: number) => {
   kids(c.id).forEach((k) => walk(k, depth + 1));
 };
 roots.forEach((c) => walk(c, 0));
+// 좁은 화면 아래 막대(RefDrawer) — 아래 목록(이 쪽 글들)을 목록 시트로, 위치 = 범위 안 순번/글 수, ‹ › = 목록 순서 앞·뒤 글 (2026-12-02)
+const listName = ctx || boardName;
+const nearOf = (r: any) => (r ? { href: legacyHref(r.board, r.cid, ctx || null), label: r.title } : null);
+const at = list.items.findIndex((r) => r.board === post.board && r.cid === post.cid);
+const prev = list.above !== undefined ? nearOf(list.above) : at > 0 ? nearOf(list.items[at - 1]) : null;
+const next = list.below !== undefined ? nearOf(list.below) : at >= 0 ? nearOf(list.items[at + 1]) : null;
+const listPos = list.seq ? `${list.seq}/${list.total}` : undefined;
 const plain = post.body_html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
 ---
 
@@ -148,8 +156,14 @@ const plain = post.body_html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(
       )}
     </section>
   </article>
-  <LegacySide groups={groups} board={post.board} category={ctx} />
+  <LegacySide groups={groups} board={post.board} category={ctx} drawer={false} />
   </div>
+  <div hidden data-page-list data-list-label={`${listName} 목록`} data-list-pos={listPos}>
+    {list.items.map((r) => (
+      <a href={legacyHref(r.board, r.cid, ctx || null)} class:list={[{ on: r.board === post.board && r.cid === post.cid }]} data-title={r.title} data-sub={md(r.created_at)}></a>
+    ))}
+  </div>
+  <DocPager prev={prev} next={next} />
 </Base>
 
 <style>

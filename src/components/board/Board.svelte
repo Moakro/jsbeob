@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { api, BOARDS, boardBase, postHref, type BoardConfig, type PostSummary, type MeUser } from "../../lib/api";
   import { TURNSTILE_SITE_KEY } from "../../lib/turnstile";
+  import BoardMineTabs from "./BoardMineTabs.svelte";
 
   let { board }: { board: string } = $props();
   // 게시판 설정(DB) — 기본 게시판은 BOARDS 표시 정보와 함께 쓴다 (2026-11-16 게시판 관리)
@@ -102,14 +103,7 @@
 
 <div class="board">
   {#if hasMineTab}
-    <div class="tabs" role="tablist" aria-label={`${tabLabel} 보기`}>
-      <button type="button" role="tab" aria-selected={!mine} class:on={!mine} onclick={() => setMine(false)}
-        >전체 {tabLabel}</button
-      >
-      <button type="button" role="tab" aria-selected={mine} class:on={mine} onclick={() => setMine(true)}
-        >내 {tabLabel}</button
-      >
-    </div>
+    <BoardMineTabs base={boardBase(board)} label={tabLabel} {mine} onselect={setMine} />
   {/if}
   <div class="toolbar">
     <form class="search" onsubmit={search} hidden={meta?.private && !me}>
@@ -213,27 +207,6 @@
 </div>
 
 <style>
-  .tabs {
-    display: flex;
-    gap: 0;
-    margin-bottom: 16px;
-    border-bottom: 1px solid var(--color-rule);
-  }
-  .tabs button {
-    padding: 10px 16px;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-    background: none;
-    color: var(--color-muted);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .tabs button.on {
-    color: var(--color-primary);
-    border-bottom-color: var(--color-primary);
-  }
   .toolbar {
     display: flex;
     gap: 10px;

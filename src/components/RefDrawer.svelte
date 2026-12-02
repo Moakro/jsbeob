@@ -59,8 +59,15 @@
     null,
   );
   let dockHidden = $state(false);
+  /** 아래 막대 목록 버튼 글자 — 옆 목록 이름에서: '전각 목록' → '전각', '…차례' → '차례' (2026-12-02) */
+  const dockListName = $derived(
+    pageListLabel.endsWith("차례") ? "차례" : pageListLabel.replace(/\s*목록$/, "").trim() || "목록",
+  );
   /** 목록에서 지금 글의 위치 — '창교 1/4' (묶음이 없으면 '3/12') */
+  /** 목록이 한 쪽만 싣는 경우(보관함 글) 전체 위치를 목록 요소가 직접 준다 — data-list-pos (2026-12-02) */
+  let pageListPos = $state("");
   const listPos = $derived.by(() => {
+    if (pageListPos) return pageListPos;
     const cur = pageList.find((p) => p.on);
     if (!cur) return "";
     const same = pageList.filter((p) => p.group === cur.group);
@@ -813,6 +820,7 @@
     const list = document.querySelector<HTMLElement>("[data-page-list]");
     if (list) {
       pageListLabel = list.dataset.listLabel ?? "목록";
+      pageListPos = list.dataset.listPos ?? "";
       // 머리 줄(책 이름·책 메인)은 목록 항목이 아니다 — 위치(1/10) 계산에서 뺀다
       pageList = [...list.querySelectorAll<HTMLAnchorElement>("a[href]:not([data-list-head])")].map((a) => ({
         title: a.dataset.title ?? a.textContent?.trim() ?? "",
@@ -947,7 +955,7 @@
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
           ><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg
         >
-        {pageListLabel.endsWith("차례") ? "차례" : "목록"}
+        {dockListName}
       </button>
     {/if}
     <span class="dk-pos">{listPos}</span>

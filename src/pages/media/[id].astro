@@ -2,6 +2,8 @@
 import Base from "../../layouts/Base.astro";
 import { listVideos } from "../../lib/content";
 import VideoCard from "../../components/media/VideoCard.astro";
+import DocPager from "../../components/content/DocPager.astro";
+import SideList from "../../components/content/SideList.astro";
 export const prerender = false;
 const id = Astro.params.id ?? "";
 if (!/^[\w-]{11}$/.test(id)) return new Response("not found", { status: 404 });
@@ -10,6 +12,12 @@ if (hiddenIds.includes(id)) return new Response("not found", { status: 404 });
 const v = videos.find((x) => x.id === id) ?? null;
 const others = videos.filter((x) => x.id !== id).slice(0, 6);
 const title = v?.title ?? "영상";
+// 옆 목록(영상 목록, 지금 영상 강조) + 이전·다음 — 전각 상세와 같은 틀 (2026-12-02)
+const side = videos.map((x) => ({ key: x.id, title: x.title, href: `/media/${x.id}/`, on: x.id === id }));
+const at = side.findIndex((s) => s.on);
+const prev = at > 0 ? { href: side[at - 1].href, label: side[at - 1].title } : null;
+const next = at >= 0 && at < side.length - 1 ? { href: side[at + 1].href, label: side[at + 1].title } : null;
+const split = at >= 0 && side.length > 1;
 const d = v ? new Date(v.published) : null;
 const date =
   d && !Number.isNaN(d.getTime())
@@ -22,6 +30,8 @@ const date =
   description={v?.description?.slice(0, 120) || "증산법종교 유튜브 영상"}
   tight
 >
+  <div class:list={[{ "doc-split": split }]}>
+  <div class="doc-main">
   <article class="vd">
     <div class="frame">
       <iframe
@@ -41,6 +51,10 @@ const date =
     </p>
     {v?.description && <div class="desc">{v.description}</div>}
   </article>
+  </div>
+  {split && <SideList label="미디어 목록" items={side} />}
+  </div>
+  {split && <DocPager prev={prev} next={next} />}
   {others.length > 0 && (
     <section class="block">
       {" "}
