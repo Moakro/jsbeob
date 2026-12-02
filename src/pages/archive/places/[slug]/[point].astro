@@ -1,6 +1,6 @@
 ---
 // 지도 테마 안 장소 화면 (2026-12-02) — /archive/places/<테마 키>/<지도 장소 id>/.
-// 테마 소개와 같은 틀에서 가운데 본문만 그 장소 페이지(단독 페이지와 같은 컴포넌트)로 바뀐다.
+// 테마 소개와 같은 자료실 틀(ArchiveFrame, 옆 목록 = 테마 소개 + 장소들)에서 가운데 본문만 그 장소 페이지(단독 페이지와 같은 컴포넌트)로 바뀐다.
 // 장소 페이지 = 테마 안 덮어쓰기(tag_links.ref_kind/ref_id) > 지도 장소에 연결된 장소 자료 — 서랍 테마와 같은 계산(API theme-points).
 import { getArticle, getPlace, listBranches, listLibraryCategories } from "../../../../lib/content";
 import { findTheme, themeFrame } from "../../../../lib/theme-place";
@@ -8,7 +8,7 @@ import PostView from "../../../../components/board/PostView.svelte";
 import ThemeRows from "../../../../components/content/ThemeRows.svelte";
 import AboutDoc from "../../../../components/content/AboutDoc.astro";
 import PlaceDoc from "../../../../components/content/PlaceDoc.astro";
-import ThemeFrame from "../../../../components/content/ThemeFrame.astro";
+import ArchiveFrame from "../../../../components/content/ArchiveFrame.astro";
 export const prerender = false;
 const notFound = () =>
   new Response("페이지를 찾을 수 없습니다.", {
@@ -40,11 +40,13 @@ if (page.type === "place" || page.type === "jeongak") {
 const description = (place ?? about)?.summary ?? void 0;
 ---
 
-<ThemeFrame
+<ArchiveFrame
   title={`${point.name} — ${theme.post.title}`}
   description={description}
+  current="places"
   categories={categories}
   side={frame.side}
+  sideLabel="장소 목록"
   prev={frame.prev}
   next={frame.next}
 >
@@ -69,7 +71,7 @@ const description = (place ?? about)?.summary ?? void 0;
       </div>
     )
   }
-</ThemeFrame>
+</ArchiveFrame>
 
 <style>
   .post-wrap,
