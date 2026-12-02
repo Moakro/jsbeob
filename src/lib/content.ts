@@ -212,6 +212,13 @@ export const getLibraryPostMeta = async (request: Request, id: string) =>
   // 쿠키를 넘긴다 — 숨긴(비공개) 글은 글쓴이·관리자에게만 열린다 (2026-11-28)
   (await contentGet(`/api/library/posts/${encodeURIComponent(id)}/meta`, request, { viewer: true }))?.post ?? null;
 
+/** 테마 소개 글의 장소 목록(지도 테마 순서, 번호 = 마커 번호) — 테마 소개 글이 아니면 [] (2026-12-02) */
+export const getThemePoints = async (
+  request: Request,
+  postId: string,
+): Promise<{ id: string; name: string; color: string; icon: string; href: string | null }[]> =>
+  (await contentGet(`/api/content/theme-points?post=${encodeURIComponent(postId)}`, request).catch(() => null))?.points ?? [];
+
 export const getSeriesToc = async (request: Request, id: string) =>
   await contentGet(`/api/library/series/${encodeURIComponent(id)}`, request).catch(() => null);
 

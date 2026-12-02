@@ -7,17 +7,21 @@
   import YouTubeEmbed from "./YouTubeEmbed.svelte";
   import SeriesBox from "./SeriesBox.svelte";
   import PublishToggle from "./PublishToggle.svelte";
+  import ThemeRows from "../content/ThemeRows.svelte";
 
   let {
     id,
     board,
     crumbs = true,
     series = null,
+    themePoints = [],
   }: {
     id: string;
     board: string;
     crumbs?: boolean;
     series?: { title: string; items: { id: string; title: string; href: string; on?: boolean }[] } | null;
+    /** 지도 테마 소개 글이면 그 테마의 장소들 — 본문 아래에 서랍 테마 첫 쪽과 같은 목록으로 (2026-12-02) */
+    themePoints?: { id: string; name: string; color: string; icon: string; href: string | null }[];
   } = $props();
   const meta = BOARDS[board];
 
@@ -303,6 +307,10 @@
           {/if}
         {/each}
       </div>
+    {/if}
+
+    {#if themePoints.length}
+      <ThemeRows points={themePoints} />
     {/if}
 
     {#if series && series.items.length}

@@ -7,6 +7,7 @@
   import { onMount, tick } from "svelte";
   import { confirmNavigate } from "../lib/confirm";
   import DotPager from "./DotPager.svelte";
+  import ThemeRows from "./content/ThemeRows.svelte";
 
   interface Ref {
     kind: string;
@@ -1194,19 +1195,8 @@
               {#if t.card.summary}<p class="sd-summary">{t.card.summary}</p>{/if}
               <div class="prose sd-content">{@html t.card.body_html}</div>
               {#if t.card.kind === "theme" && theme}
-                <!-- 테마 장소 목록 — 번호 = 지도 마커 번호, 모양은 자료실 줄 목록(LibRows)과 같게 -->
-                <ul class="th-rows">
-                  {#each theme.points as p, i (p.id)}
-                    <li>
-                      <button type="button" onclick={() => goTo(i + 1)}>
-                        <span class="mk" class:doc={p.icon === "doc"} style:background={p.color} aria-hidden="true"
-                          >{i + 1}</span
-                        >
-                        <span class="t">{p.name}</span>
-                      </button>
-                    </li>
-                  {/each}
-                </ul>
+                <!-- 테마 장소 목록 — 번호 = 지도 마커 번호 (테마 소개 글 페이지와 같은 컴포넌트) -->
+                <ThemeRows points={theme.points} onpick={(i) => goTo(i + 1)} />
               {/if}
               {#if t.backlinks && t.backlinks.length}
                 <section class="sd-back-links">
@@ -1849,63 +1839,8 @@
     white-space: nowrap;
     font-weight: 600;
   }
-  /* 테마 장소 목록 — LibRows(자료실 줄 목록)와 같은 모양, 아이콘 자리에 마커 번호 */
-  .th-rows {
-    list-style: none;
-    margin: 16px 0 0;
-    padding: 0;
-    border-top: 1px solid var(--color-rule);
-  }
-  .sd-content:empty + .th-rows {
+  .sd-content:empty + :global(.th-rows) {
     margin-top: 0;
-  }
-  .th-rows li {
-    border-bottom: 1px solid var(--color-rule);
-  }
-  .th-rows button {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 48px;
-    padding: 8px 4px;
-    border: 0;
-    background: none;
-    color: var(--color-ink);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .th-rows button:hover .t {
-    color: var(--color-primary);
-  }
-  .th-rows .t {
-    flex: 1;
-    min-width: 0;
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .th-rows .mk {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    box-sizing: border-box;
-    border: 2px solid #fff;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px var(--color-rule);
-    color: #fff;
-    font-size: 13px;
-    font-weight: 700;
-  }
-  .th-rows .mk.doc {
-    border-color: #4a4038;
-    box-shadow: none;
-    color: #4a4038;
   }
   .dim {
     color: var(--color-muted);
