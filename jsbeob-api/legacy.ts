@@ -97,7 +97,24 @@ async function bottomList(env, post, lpParam: string | null, catParam: string | 
     : await env.DB.prepare(
         `SELECT ${cols} FROM legacy_posts WHERE board=? AND seq_board BETWEEN ? AND ? ORDER BY seq_board`
       ).bind(post.board, from, from + BOTTOM_SIZE - 1).all();
-  return { items: rs.results ?? [], page: lp, pages, own, total, category: byCat ? post.category : null };
+  // 지금 글의 목록 순서 앞·뒤 글 — 쪽 경계를 넘어도(아래 막대 ‹ ›, 2026-12-02). seq = 목록 위치(1 = 맨 위)
+  const nearSql = byCat
+    ? "SELECT board, cid, title FROM legacy_posts WHERE board=? AND category IS ? AND seq_cat=?"
+    : "SELECT board, cid, title FROM legacy_posts WHERE board=? AND seq_board=?";
+  const nearAt = (n: number) =>
+    n < 1 || n > total ? null : (byCat ? env.DB.prepare(nearSql).bind(post.board, post.category, n) : env.DB.prepare(nearSql).bind(post.board, n)).first();
+  const [above, below] = await Promise.all([nearAt(seq - 1), nearAt(seq + 1)]);
+  return {
+    items: rs.results ?? [],
+    page: lp,
+    pages,
+    own,
+    total,
+    seq,
+    above: above ?? null,
+    below: below ?? null,
+    category: byCat ? post.category : null,
+  };
 }
 
 async function one(env, board: string, cid: number, lpParam: string | null = null, catParam: string | null = null) {

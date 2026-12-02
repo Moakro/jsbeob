@@ -1,0 +1,74 @@
+---
+// 도생광장 탭 줄(좁은 화면) — 도생광장 첫 화면과 문의 게시판·문의 글이 같은 줄을 쓴다 (2026-12-02 오너 결정, 점검 4절 ①).
+// 오리알터·소식·앨범·회원 = 도생광장 첫 화면 안의 칸(data-mtab, 첫 화면에서는 CommunityHome 스크립트가 주소 이동 없이 바꾼다),
+// 문의 = 문의 게시판(/community/help/). current = 켜질 탭 key. 넓은 화면은 칸이 나란히 보여 줄을 숨긴다(예전과 같음).
+const { current = "feed" } = Astro.props;
+const COMMUNITY_TABS = [
+  { key: "feed", label: "오리알터", href: "/community/" },
+  { key: "news", label: "소식", href: "/community/#news" },
+  { key: "album", label: "앨범", href: "/community/#album" },
+  { key: "members", label: "회원", href: "/community/#members" },
+  { key: "help", label: "문의", href: "/community/help/", page: true },
+];
+---
+
+<nav class="cm-mtabs" role="tablist" aria-label="도생광장" style={`--cm-n:${COMMUNITY_TABS.length}`}>
+  {COMMUNITY_TABS.map((t) => (
+    <a
+      href={t.href}
+      role="tab"
+      id={`cm-tab-${t.key}`}
+      aria-controls={t.page ? void 0 : `cm-panel-${t.key}`}
+      aria-selected={t.key === current ? "true" : "false"}
+      data-mtab={t.page ? void 0 : t.key}
+    >
+      {t.label}
+    </a>
+  ))}
+</nav>
+
+<style>
+  .cm-mtabs {
+    display: none;
+  }
+  @media (max-width: 860px) {
+    .cm-mtabs {
+      position: sticky;
+      top: var(--header-h);
+      z-index: 40;
+      display: grid;
+      grid-template-columns: repeat(var(--cm-n), 1fr);
+      margin: -14px calc(-1 * var(--gutter)) 12px;
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-rule);
+      transition: top 0.28s ease;
+    }
+    :global(body:has(.masthead.is-hidden)) .cm-mtabs {
+      top: 0;
+    }
+    .cm-mtabs a {
+      position: relative;
+      display: grid;
+      place-items: center;
+      height: 48px;
+      font-size: 0.98rem;
+      font-weight: 600;
+      color: var(--color-muted);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .cm-mtabs a[aria-selected="true"] {
+      color: var(--color-ink);
+      font-weight: 700;
+    }
+    .cm-mtabs a[aria-selected="true"]:after {
+      content: "";
+      position: absolute;
+      left: 14%;
+      right: 14%;
+      bottom: -1px;
+      height: 3px;
+      background: var(--color-ink);
+    }
+  }
+</style>

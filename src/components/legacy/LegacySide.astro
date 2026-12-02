@@ -3,11 +3,13 @@
 // groups: legacyGroups() 결과(게시판 › 분류), board·category: 지금 보는 게시판·분류(없으면 전체), q: 지금 검색어
 // 좁은 화면(860px 이하)에서는 오른쪽 서랍 — 화면 오른쪽 가장자리 탭(사이트 자료 서랍 탭과 같은 모양)으로 연다 (2026-11-14)
 import { legacyListHref, type LegacyGroup } from "../../lib/content";
-const { groups = [], board = "", category = "", q = "" } = Astro.props as {
+// drawer=false: 좁은 화면 서랍(오른쪽 둥근 버튼)을 쓰지 않는다 — 글 보기는 아래 막대(RefDrawer)로 이동한다 (2026-12-02)
+const { groups = [], board = "", category = "", q = "", drawer = true } = Astro.props as {
   groups: LegacyGroup[];
   board?: string;
   category?: string;
   q?: string;
+  drawer?: boolean;
 };
 const total = groups.reduce((s, g) => s + g.n, 0);
 const fmt = (n: number) => Number(n).toLocaleString("ko-KR");
@@ -16,7 +18,7 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
 ---
 
 <!-- 좁은 화면 전용: 서랍 여는 탭 + 바깥 가림막 -->
-<button
+{drawer && (<button
   type="button"
   class="ls-fab"
   aria-controls="legacy-side"
@@ -30,9 +32,9 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
     ><circle cx="17.5" cy="16.5" r="3" fill="none" stroke="currentColor" stroke-width="2"></circle
     ><path d="M19.7 18.7 22 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg
   >
-</button>
-<div class="ls-scrim" hidden data-legacy-side-close></div>
-<aside class="legacy-side" id="legacy-side" aria-label="옛 홈페이지 보관함 찾기·분류">
+</button>)}
+{drawer && <div class="ls-scrim" hidden data-legacy-side-close></div>}
+<aside class:list={["legacy-side", { "no-drawer": !drawer }]} id="legacy-side" aria-label="옛 홈페이지 보관함 찾기·분류">
   <header class="ls-head">
     <strong>찾기 · 분류</strong>
     <button type="button" class="ls-close" aria-label="찾기·분류 닫기" title="닫기" data-legacy-side-close>›</button>
@@ -205,6 +207,11 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
     }
     .legacy-side .lib-sec + .lib-sec {
       margin-top: 12px;
+    }
+  }
+  @media (max-width: 860px) {
+    .legacy-side.no-drawer {
+      display: none;
     }
   }
   @media (max-width: 860px) and (prefers-reduced-motion: reduce) {

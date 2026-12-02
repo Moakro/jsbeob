@@ -126,7 +126,8 @@ if (cat.type === "article") {
   if (entry.kind !== key) return Astro.redirect(articleHref(entry.kind, entry.slug) + q, 301);
   if (entry.parent_id && entry.book)
     return Astro.redirect(chapterHref(entry.book.kind, entry.book.slug, entry.slug) + q, 301);
-  if (cat.as_book) {
+  // 책 메인(장이 있는 책)도 주문 글처럼 같은 분류 목록을 옆에 — 도서 목록에서 이 책 강조, 앞·뒤 책 (2026-12-02)
+  if (cat.as_book || (!entry.parent_id && (entry.chapters?.length ?? 0) > 0)) {
     const rows = await articleRows(Astro.request, cat);
     side = rows.map((r) => ({
       id: r.id ?? r.key,

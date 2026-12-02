@@ -162,15 +162,13 @@ const themeData = themePoints
   .list a.on .t {
     font-weight: 700;
   }
-  .list a.has-draft .t {
+  /* 긴 제목(미디어 영상 등)은 줄임표 — 짧은 제목은 예전과 같다 (2026-12-02) */
+  .t {
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .t {
-    flex: none;
     font-weight: 600;
   }
   .hanja {
