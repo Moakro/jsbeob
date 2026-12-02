@@ -472,6 +472,7 @@ try {
   let ix = await pidx(null);
   const ixA = ix.find((x) => x.id === plA);
   check("장소 탭: 공개 장소 자료 A — 주소·태그 색·아이콘·묶음(태그)", ixA?.href === `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/` && ixA.color === "#AA3344" && ixA.icon === "star" && ixA.group === tagId, JSON.stringify(ixA));
+  check("장소 탭: 등록 시각(created_at) — 자료실 '전체' 탭 장소 상자의 최근 등록순 기준", !!ixA?.created_at && ixA.created_at === rows(`SELECT created_at FROM places WHERE id=${q(plA)}`)[0]?.created_at, JSON.stringify(ixA?.created_at));
   check("장소 탭: 비회원에게 비공개 장소 안 보임", !ix.some((x) => x.id === plD));
   check("장소 탭: 법종교 장소(전각 kind 지도 장소에 연결)는 빠짐(관리자도)", !ix.some((x) => x.id === plJ) && !(await pidx(c100)).some((x) => x.id === plJ));
   check("장소 탭: 지도 장소가 연결되지 않은 장소 페이지는 빠짐", !ix.some((x) => x.id === plN));

@@ -5,17 +5,12 @@ import Base from "../../../layouts/Base.astro";
 import { listLibraryCategories, listPlaceIndex } from "../../../lib/content";
 import ArchiveTabs from "../../../components/content/ArchiveTabs.astro";
 import LibRows from "../../../components/content/LibRows.astro";
+import { placeRow } from "../../../lib/library-rows";
 export const prerender = false;
 const [categories, items] = await Promise.all([listLibraryCategories(Astro.request), listPlaceIndex(Astro.request)]);
 const groups = [];
 for (const p of items) {
-  const row = {
-    href: p.href,
-    title: p.name,
-    hanja: p.name_hanja,
-    draft: p.status === "draft",
-    marker: { color: p.color, icon: p.icon },
-  };
+  const row = placeRow(p);
   const last = groups[groups.length - 1];
   if (last && last.key === (p.group ?? "")) last.rows.push(row);
   else groups.push({ key: p.group ?? "", rows: [row] });

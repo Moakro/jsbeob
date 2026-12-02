@@ -23,7 +23,20 @@ export interface LibRow {
   chapters?: number;
   summary?: string | null;
   byline?: string | null;
+  /** 장소 줄: 지도 마커와 같은 색·아이콘 */
+  marker?: { color: string; icon: string };
 }
+
+/** 자료실 장소 줄(place-index 항목) — '장소' 탭과 '전체' 탭 장소 상자가 같이 쓴다 (2026-12-02) */
+export const placeRow = (p: any): LibRow => ({
+  key: p.id,
+  id: p.id,
+  href: p.href,
+  title: p.name,
+  hanja: p.name_hanja,
+  draft: p.status === "draft",
+  marker: { color: p.color, icon: p.icon },
+});
 
 const fromArticle = (a: any, extra: Partial<LibRow> = {}): LibRow => ({
   key: a.id,
