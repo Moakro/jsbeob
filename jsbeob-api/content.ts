@@ -4,7 +4,7 @@
 import { BOARD_LABEL, OFFICIAL_AUTHOR, PRIVATE_BOARDS_SQL, getBoard } from "./boards";
 import { isArticleCategory } from "./library";
 import { formatPhone } from "../src/lib/phone";
-import { BlockError, DOC_MARKER, MEMBER_KEY_RE, allMediaIds, blocksForEditor, blocksFromLegacy, imageItems, loadRenderCtx, loadTargetBlocks, normalizeBlocks, parseStoredBlocks, plainFromBlocks, pointStyles, refHref, refsOf, renderBlocks, resolveBlocks, s, stripWiki } from "./blocks";
+import { BlockError, DOC_MARKER, MEMBER_KEY_RE, allMediaIds, blocksForEditor, blocksFromLegacy, imageItems, loadRenderCtx, loadTargetBlocks, normalizeBlocks, parseStoredBlocks, plainFromBlocks, pointStyles, markerSpan, refHref, refsOf, renderBlocks, resolveBlocks, s, stripWiki } from "./blocks";
 
 const ARTICLE_KINDS = {
   about: ["person", "doctrine", "history", "org", "branches", "anthem", "directions", "overview"],
@@ -1710,31 +1710,83 @@ async function publicCard(req, env, ctx) {
       }
     });
   }
+  if (kind === "theme") return themeCard(env, vis, id);
   if (kind === "post") {
-    const r = await env.DB.prepare(
-      `SELECT p.id, p.board, p.category, p.title, p.body_html, p.body_blocks, p.created_at, u.display_name AS author, bd.label AS board_label
-         FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN boards bd ON bd.key = p.board WHERE p.id=? AND p.status='published' AND p.is_private = 0 AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`
-    ).bind(id).first();
-    if (!r) return json({ error: "not found" }, 404);
-    const stored = parseStoredBlocks(r.body_blocks);
-    const html = stored ? (await renderRowBlocks(env, stored)).html : r.body_html;
-    // 공식 콘텐츠 게시판은 글쓴이를 JSBeob 로
-    if ((await getBoard(env.DB, r.board))?.options?.official) r.author = OFFICIAL_AUTHOR;
-    return json({
-      card: {
-        kind,
-        id,
-        title: r.title,
-        title_hanja: null,
-        summary: r.author ? `${r.author} · ${String(r.created_at).slice(0, 10)}` : null,
-        label: r.board_label ?? BOARD_LABELS[r.board] ?? "게시글",
-        hero: null,
-        href: refHref("post", r),
-        body_html: html
-      }
-    });
+    const card = await postCard(env, id);
+    return card ? json({ card }) : json({ error: "not found" }, 404);
   }
   return json({ error: "invalid" }, 400);
+}
+async function postCard(env, id) {
+  const r = await env.DB.prepare(
+    `SELECT p.id, p.board, p.category, p.title, p.body_html, p.body_blocks, p.created_at, u.display_name AS author, bd.label AS board_label
+       FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN boards bd ON bd.key = p.board WHERE p.id=? AND p.status='published' AND p.is_private = 0 AND p.board NOT IN (${PRIVATE_BOARDS_SQL})`
+  ).bind(id).first();
+  if (!r) return null;
+  const stored = parseStoredBlocks(r.body_blocks);
+  const html = stored ? (await renderRowBlocks(env, stored)).html : r.body_html;
+  // 공식 콘텐츠 게시판은 글쓴이를 JSBeob 로
+  if ((await getBoard(env.DB, r.board))?.options?.official) r.author = OFFICIAL_AUTHOR;
+  return {
+    kind: "post",
+    id,
+    title: r.title,
+    title_hanja: null,
+    summary: r.author ? `${r.author} · ${String(r.created_at).slice(0, 10)}` : null,
+    label: r.board_label ?? BOARD_LABELS[r.board] ?? "게시글",
+    hero: null,
+    href: refHref("post", r),
+    body_html: html
+  };
+}
+/** 지도 테마 묶음(2026-12-02) — 테마 소개 글(tags.theme_post_id) + 테마 장소마다 그 장소 페이지를 테마 순서(tag_links.sort_order)대로 잇는다.
+ *  장소 자리의 페이지: 이 테마 태그를 붙인 소개 글·장소 자료 중 그 장소 지도 블록이 든 것(예: 증산법종교 본부 → 영대) > 지도 장소에 연결된 장소 자료(place_id).
+ *  둘 다 없으면 지도 장소 설명만. 장소마다 <section data-theme-point> 로 감싸 서랍 ‹ › 가 그 자리로 넘기고, 주석 번호는 페이지마다 따로 논다. */
+async function themeCard(env, vis, id) {
+  const base = await postCard(env, id);
+  if (!base) return json({ error: "not found" }, 404);
+  const card = { ...base, kind: "theme" };
+  const tag = await env.DB.prepare(
+    "SELECT id FROM tags WHERE theme_post_id=? AND on_map=1 AND status='active' ORDER BY sort_order, name LIMIT 1"
+  ).bind(id).first();
+  const pts = tag ? (await env.DB.prepare(
+    `${POINT_SELECT} JOIN tag_links tl ON tl.tag_id=? AND tl.owner_type='point' AND tl.owner_id=mp.id
+      WHERE mp.status='published' ORDER BY tl.sort_order, mp.name`
+  ).bind(tag.id).all()).results ?? [] : [];
+  const e = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const parts = [`<section class="theme-part">${base.body_html}</section>`];
+  if (pts.length) {
+    // 이 태그를 붙인 소개 글·장소 자료가 품은 지도 블록 → 그 장소 자리의 페이지
+    const tagged = (await env.DB.prepare(
+      `SELECT cr.to_id AS pid, tl.owner_type AS type, tl.owner_id AS oid FROM tag_links tl
+         JOIN content_refs cr ON cr.from_type=tl.owner_type AND cr.from_id=tl.owner_id AND cr.to_type='point'
+        WHERE tl.tag_id=? AND tl.owner_type IN ('article','place') ORDER BY tl.sort_order`
+    ).bind(tag.id).all()).results ?? [];
+    const rowOf = new Map();
+    const load = async (type, oid) => {
+      const k = `${type}:${oid}`;
+      if (!rowOf.has(k)) {
+        const r = await env.DB.prepare(`SELECT * FROM ${type === "article" ? "articles" : "places"} WHERE id=? AND ${visSql(vis)}`).bind(oid).first();
+        rowOf.set(k, r ? { ...r, _type: type } : null);
+      }
+      return rowOf.get(k);
+    };
+    const styles = await pointStyles(env.DB, pts.map((p) => p.id));
+    for (const p of pts) {
+      let row = null;
+      for (const t of tagged.filter((x) => x.pid === p.id)) if (row = await load(t.type, t.oid)) break;
+      if (!row && p.place_id) row = await load("place", p.place_id);
+      const st = styles.get(p.id) ?? DOC_MARKER;
+      const title = row ? row._type === "article" ? row.title : row.name : p.name;
+      const summary = row ? row.summary : p.summary;
+      const body = row ? (await renderRowBlocks(env, blocksOfRow(row))).html : "";
+      parts.push(
+        `<section class="theme-part" data-theme-point="${e(p.id)}"><h3 class="blk blk-heading is-place">${markerSpan(st)}${e(title)}</h3>${summary ? `<section class="blk blk-text"><p>${e(summary)}</p></section>` : ""}${body}</section>`
+      );
+    }
+  }
+  card.body_html = parts.join("\n");
+  return json({ card });
 }
 async function publicImageBlocks(req, env) {
   const url = new URL(req.url);

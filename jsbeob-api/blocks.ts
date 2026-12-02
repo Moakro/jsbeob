@@ -518,7 +518,7 @@ function placeOfHeading(blocks, i, ctx) {
   }
   return null;
 }
-function markerSpan(p) {
+export function markerSpan(p) {
   const doc = p.icon === "doc";
   return `<span class="ph-mk${doc ? " is-doc" : ""}" style="background:${esc(doc ? "#fff" : p.color ?? "#7A8592")}" aria-hidden="true"><svg viewBox="0 -960 960 960" width="18" height="18"><path fill="currentColor" d="${iconPath(p.icon)}"/></svg></span>`;
 }

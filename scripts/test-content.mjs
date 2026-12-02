@@ -7,7 +7,8 @@
 //     hidden 은 주소로만(관리자·글쓴이), 대기 글 수 배지(/api/posts?pending_count=1), 대기·숨김 글의 일정은 달력에서 빠짐
 //  3) 서재(articles): 도서 목록 순서(법종교 도서 먼저, 나머지 가나다 — 화면 공용 규칙 libraryOrder 로 정렬해 확인),
 //     공개/비공개(draft) 노출, 책·장 본문 조회, 장은 책 상태를 따름
-//  4) 지도: map-points·태그(테마)·카드 API — 태그의 장소 순서·구분선(sep_before)·테마 글(theme_post), 4대성지 같은 기존 태그 응답 모양
+//  4) 지도: map-points·태그(테마)·카드 API — 태그의 장소 순서·구분선(sep_before)·테마 글(theme_post), 4대성지 같은 기존 태그 응답 모양,
+//     테마 묶음 카드(kind=theme: 테마 소개 + 장소 페이지들을 테마 순서대로, 태그 붙인 글의 지도 블록 > 연결된 장소 자료, 주석 번호는 페이지마다)
 //  5) 비회원 페이지 캐시: 쓰기 요청 뒤 콘텐츠 버전을 올리는 규칙(src/lib/page-cache.ts changesContent·isCacheable)
 //     — astro dev 에서는 페이지 캐시가 꺼져 있어 실제 HIT/MISS 는 여기서 보지 않는다(jsbeob-local-prod-verify 로 확인)
 // 로컬 D1 에 시험 계정(local-dev-l20·l60·admin)을 만들고, 시험으로 만든 글·일정·책·지도 장소·태그는 끝에 지운다.
@@ -74,7 +75,7 @@ async function call(p, { c, method = "GET", json } = {}) {
 const idOf = (r) => r.data?.id ?? r.data?.post?.id ?? r.data?.item?.id ?? null;
 
 const stamp = `ct${Date.now().toString(36)}`;
-const made = { posts: [], events: [], articles: [], points: [], tags: [] };
+const made = { posts: [], events: [], articles: [], points: [], tags: [], places: [] };
 const c20 = cookie(20);
 const c60 = cookie(60);
 const c100 = cookie(100);
@@ -396,6 +397,33 @@ try {
   const cP = await call(`/api/content/card?kind=post&id=${pAdm}`);
   check("카드(post): 공개 소식 글 → 200", cP.status === 200 && (cP.data.card?.body_html ?? "").includes(`공지 본문 ${stamp}`), JSON.stringify(cP.data).slice(0, 200));
   check("카드: 잘못된 id → 400", (await call(`/api/content/card?kind=point&id=`)).status === 400);
+  // 테마 묶음 카드(2026-12-02) — 소개 글 + 장소 페이지(테마 순서). A 자리 = A 에 연결한 장소 자료, B 자리 = 이 태그를 붙이고 B 지도 블록을 품은 소개 글
+  await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ theme_post_id: pAdm, points: [pB, pA, pC] }) });
+  const plR = await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "landmark", slug: `시험장소자료-${stamp}`, name: `장소자료A ${stamp}`, summary: `장소요약 ${stamp}`, status: "published", blocks: [{ type: "text", text: `장소본문 ${stamp}[1]` }, { type: "text", text: `[1] 장소주석 ${stamp}` }] } });
+  const plA = idOf(plR);
+  if (plA) made.places.push(plA);
+  const ptA = (await call(`/api/admin/points/${pA}`, { c: c100 })).data;
+  const ptAItem = ptA.item ?? ptA.point ?? ptA;
+  const linkA = await call(`/api/admin/points/${pA}`, { c: c100, method: "PUT", json: { ...ptAItem, kind: "sacred", lat: 35.7, lng: 127.0, status: "published", place_id: plA, tags: [tagId] } });
+  check("지도 장소 A 에 장소 자료 연결 → 200", !!plA && linkA.status === 200, JSON.stringify(linkA.data).slice(0, 200));
+  const arR = await call("/api/admin/content/articles", { c: c100, method: "POST", json: { section: "about", kind: "anthem", slug: `시험본부-${stamp}`, title: `시험본부 ${stamp}`, status: "published", tags: [tagId], blocks: [{ type: "heading", text: `시험장소B ${stamp}` }, { type: "map", point: pB }, { type: "text", text: `본부본문 ${stamp}[1]` }, { type: "text", text: `[1] 본부주석 ${stamp}` }] } });
+  const arB = idOf(arR);
+  if (arB) made.articles.push(arB);
+  check("테마 태그를 붙이고 B 지도 블록을 품은 소개 글 → 201", arR.status === 201 && !!arB, JSON.stringify(arR.data).slice(0, 200));
+  const cT = await call(`/api/content/card?kind=theme&id=${pAdm}`);
+  const th = cT.data.card?.body_html ?? "";
+  const partIds = [...th.matchAll(/data-theme-point="([^"]+)"/g)].map((x) => x[1]);
+  check("카드(theme): 200, kind=theme, 소개 글 본문이 맨 앞", cT.status === 200 && cT.data.card?.kind === "theme" && th.indexOf(`공지 본문 ${stamp}`) >= 0 && th.indexOf(`공지 본문 ${stamp}`) < th.indexOf("data-theme-point"), th.slice(0, 200));
+  check("카드(theme): 장소 자리 = 테마 순서(B → A), 비공개 C 빠짐", JSON.stringify(partIds) === JSON.stringify([pB, pA]), JSON.stringify(partIds));
+  const partOf = (id) => th.slice(th.indexOf(`data-theme-point="${id}"`)).split('<section class="theme-part"')[0];
+  check("카드(theme): B 자리 = 태그 붙인 소개 글(제목·본문)", partOf(pB).includes(`시험본부 ${stamp}`) && partOf(pB).includes(`본부본문 ${stamp}`));
+  check("카드(theme): A 자리 = 연결한 장소 자료(이름·요약·본문)", partOf(pA).includes(`장소자료A ${stamp}`) && partOf(pA).includes(`장소요약 ${stamp}`) && partOf(pA).includes(`장소본문 ${stamp}`));
+  check("카드(theme): 주석은 페이지마다 [1] 부터(각 자리에 fn-1)", partOf(pA).includes('id="fn-1"') && partOf(pB).includes('id="fn-1"') && partOf(pA).includes('data-note="1"'));
+  const cPA = await call(`/api/content/card?kind=point&id=${pA}`);
+  check("카드(point): 장소 자료가 연결된 장소는 그 장소 페이지 본문", (cPA.data.card?.body_html ?? "").includes(`장소본문 ${stamp}`) && cPA.data.card?.href === `/archive/places/${encodeURIComponent(`시험장소자료-${stamp}`)}/`, JSON.stringify(cPA.data.card ?? cPA.data).slice(0, 200));
+  // 아래 '태그 숨김' 시험을 위해 연결을 되돌린다(연결된 장소 자료·자료 속 지도 블록이 있으면 태그 없이도 지도에 보인다)
+  await call(`/api/admin/content/articles/${arB}`, { c: c100, method: "DELETE" });
+  await call(`/api/admin/points/${pA}`, { c: c100, method: "PUT", json: { ...ptAItem, kind: "sacred", lat: 35.7, lng: 127.0, status: "published", place_id: null, tags: [tagId] } });
   // 태그 숨기면 그 태그만으로 보이던 장소도 빠짐
   await call(`/api/admin/tags/${tagId}`, { c: c100, method: "PUT", json: tagBody({ status: "hidden", points: [pA, pB] }) });
   m = await mp();
@@ -424,6 +452,7 @@ try {
   for (const id of made.tags) await call(`/api/admin/tags/${id}`, { c: c100, method: "DELETE" }).catch(() => {});
   for (const id of made.points) await call(`/api/admin/points/${id}`, { c: c100, method: "DELETE" }).catch(() => {});
   for (const id of made.articles) await call(`/api/admin/content/articles/${id}`, { c: c100, method: "DELETE" }).catch(() => {});
+  for (const id of made.places) await call(`/api/admin/content/places/${id}`, { c: c100, method: "DELETE" }).catch(() => {});
   const list = (a) => a.filter(Boolean).map(q).join(",") || "''";
   const P = list(made.posts);
   const A = list(made.articles);

@@ -8,8 +8,12 @@ export type AboutBlock = { type: "cat"; cat: AboutCat } | { type: "guide"; items
 
 export const GUIDE_LABEL = "교단 안내";
 
+/** 일반 소개(증산법종교 본부)는 교단 안내 맨 앞(연혁 앞)에 — 하위 메뉴(ABOUT_NAV)는 그대로 (2026-12-02 오너 결정) */
+const BEFORE: Record<string, string> = { history: "overview" };
+
 export function aboutCats(all: any[]): AboutCat[] {
-  const order = [...new Set([...ABOUT_NAV, ...Object.keys(ABOUT_KINDS), ...all.map((a) => a.kind)])];
+  const nav = ABOUT_NAV.flatMap((k) => (BEFORE[k] ? [BEFORE[k], k] : [k]));
+  const order = [...new Set([...nav, ...Object.keys(ABOUT_KINDS), ...all.map((a) => a.kind)])];
   return order
     .filter((k) => !ABOUT_HIDDEN.has(k) && all.some((a) => a.kind === k))
     .map((k) => ({ kind: k, label: ABOUT_KINDS[k] ?? k, items: all.filter((a) => a.kind === k) }));

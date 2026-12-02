@@ -278,6 +278,10 @@ img {
   gap: 0.45em;
   font-size: 1.4rem;
 }
+/* 지도 테마 묶음 — 테마 소개 다음에 장소 페이지들을 잇는다(서랍, 2026-12-02) */
+.theme-part + .theme-part {
+  margin-top: 2.4em;
+}
 .ph-mk {
   flex: none;
   width: 30px;
