@@ -50,6 +50,9 @@
     head?: { title: string; href: string; on: boolean; theme: { label: string; color: string } } | null;
     points: { id: string; name: string; color: string; icon: string; href: string | null }[] } | null>(null);
   let pageListLabel = $state("목록");
+  /** 접는 묶음(권 묶음 책 차례, SideList data-fold-groups) — 펼친 묶음 이름. 처음엔 지금 글의 묶음만 (2026-12-03) */
+  let pageFold = $state(false);
+  let foldOpen = $state<Record<string, boolean>>({});
   let narrow = $state(false);
   /** 페이지 목록 탭은 좁은 화면에서만(넓으면 옆에 목록이 있다) */
   const showList = $derived(pageList.length > 0 && narrow);
@@ -836,6 +839,9 @@
         mk: a.dataset.mkIcon ? { color: a.dataset.mkColor ?? "", icon: a.dataset.mkIcon } : null,
         th: a.dataset.themeLabel ? { label: a.dataset.themeLabel, color: a.dataset.themeColor ?? "" } : null,
       }));
+      pageFold = list.dataset.foldGroups !== undefined;
+      const curGroup = pageList.find((p) => p.on)?.group;
+      if (pageFold && curGroup) foldOpen = { [curGroup]: true };
       try {
         pageTheme = list.dataset.themePoints ? JSON.parse(list.dataset.themePoints) : null;
       } catch {
@@ -1124,9 +1130,21 @@
         <ul aria-label={pageListLabel}>
           {#each pageList as it, i (it.href)}
             {#if it.group && it.group !== pageList[i - 1]?.group}
-              <li class="grp" aria-hidden="true">{it.group}</li>
+              {#if pageFold}
+                <li class="grp fold">
+                  <button type="button" aria-expanded={!!foldOpen[it.group]} onclick={() => (foldOpen[it.group] = !foldOpen[it.group])}>
+                    <span>{it.group}</span>
+                    <svg class="fchev" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"
+                      ><path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                      ></path></svg
+                    >
+                  </button>
+                </li>
+              {:else}
+                <li class="grp" aria-hidden="true">{it.group}</li>
+              {/if}
             {/if}
-            <li class:sep={it.sep}>
+            <li class:sep={it.sep} hidden={pageFold && !!it.group && !foldOpen[it.group]}>
               <a href={it.href} data-direct="" aria-current={it.on ? "page" : undefined} class:on={it.on}>
                 {#if it.mk}<PlaceMark color={it.mk.color} icon={it.mk.icon} />{/if}
                 {#if it.th}<ThemeChip label={it.th.label} color={it.th.color} />{/if}
@@ -1327,6 +1345,32 @@
     font-size: 0.78rem;
     font-weight: 700;
     letter-spacing: 0.02em;
+  }
+  /* 접는 묶음 제목 줄 — 옆 목록(SideList)과 같은 줄, 화살표는 SelectMenu 와 같다 */
+  .sd-pagelist .grp.fold {
+    padding: 0;
+  }
+  .sd-pagelist .grp.fold button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 12px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sd-pagelist .fchev {
+    flex: none;
+    margin-left: auto;
+    transition: transform 0.18s ease;
+  }
+  .sd-pagelist [aria-expanded="true"] > .fchev {
+    transform: rotate(180deg);
   }
   /* 비공개 배지 — DraftBadge 와 같은 모양 */
   .sd-pagelist .draft {
