@@ -236,7 +236,7 @@ const pageTitle = entry?.title ?? post?.title ?? "";
                     <ol class="nums">
                       {sec.items.map((it) => (
                         <li>
-                          <a href={it.href} data-chap={it.slug}>{it.label}</a>
+                          <a href={it.href}>{it.label}</a>
                         </li>
                       ))}
                     </ol>
@@ -252,7 +252,7 @@ const pageTitle = entry?.title ?? post?.title ?? "";
                     <ol class:list={["cards", { one: grp.items.length === 1 }]}>
                       {grp.items.map((c) => (
                         <li>
-                          <a href={c.href} data-chap={c.slug}>
+                          <a href={c.href}>
                             {c.no && <span class="no">{c.no}</span>}
                             <span class="nm">
                               <strong>{c.name}</strong>
@@ -346,9 +346,6 @@ const pageTitle = entry?.title ?? post?.title ?? "";
   .cards a:hover strong {
     color: var(--color-primary);
   }
-  .cards a.on {
-    box-shadow: inset 3px 0 0 var(--color-primary);
-  }
   .cards .no {
     flex: none;
     min-width: 48px;
@@ -406,11 +403,6 @@ const pageTitle = entry?.title ?? post?.title ?? "";
     border-color: var(--color-primary);
     color: var(--color-primary);
   }
-  .nums a.on {
-    background: var(--color-primary);
-    border-color: var(--color-primary);
-    color: #fff;
-  }
   .toc {
     list-style: none;
     margin: 0;
@@ -441,7 +433,7 @@ const pageTitle = entry?.title ?? post?.title ?? "";
   }
 </style>
 
-<!-- 이어 읽기 — 장 화면이 남긴 마지막 장(localStorage jb:book:<책>) (2026-11-21) -->
+<!-- 이어 읽기 — 장 화면이 남긴 마지막 장(localStorage jb:book:<책>) (2026-11-21). 마지막 장 표시는 이 버튼에만, 목차에는 강조 없음 (2026-12-03) -->
 <script is:inline>
   (() => {
     const cover = document.querySelector("[data-book]");
@@ -455,6 +447,5 @@ const pageTitle = entry?.title ?? post?.title ?? "";
     a.href = last.href;
     a.textContent = "이어 읽기 · " + (last.title || "");
     a.hidden = false;
-    document.querySelector('[data-chap="' + CSS.escape(last.slug || "") + '"]')?.classList.add("on");
   })();
 </script>
