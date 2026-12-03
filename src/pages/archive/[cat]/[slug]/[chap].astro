@@ -6,6 +6,7 @@ import ArchiveFrame from "../../../../components/content/ArchiveFrame.astro";
 import PageTitle from "../../../../components/content/PageTitle.astro";
 import PreviewNotice from "../../../../components/content/PreviewNotice.astro";
 import Prose from "../../../../components/content/Prose.astro";
+import SubTabs from "../../../../components/content/SubTabs.astro";
 export const prerender = false;
 const notFound = () =>
   new Response("페이지를 찾을 수 없습니다.", {
@@ -42,6 +43,15 @@ const next = at >= 0 && at < toc.length - 1 ? { href: toc[at + 1].href, label: t
 const bookHref = articleHref(key, bookSlug) + q;
 // 위치 표시 (2026-11-21) — 몇 번째 장인지, 이어 읽기용 기록
 const pos = { at: at + 1, total: toc.length, pct: toc.length ? Math.round(((at + 1) / toc.length) * 100) : 0 };
+// 풀이(한글본)가 있는 글만 [전체보기|원본|한글본] 보기 전환 (2026-12-03)
+const hasGloss = (entry.body_html ?? "").includes('class="vs has-h"');
+const views = [
+  { label: "전체보기", href: "#view-all", on: true },
+  { label: "원본", href: "#view-o" },
+  { label: "한글본", href: "#view-h" },
+];
+// 문장 위치(^1-1-3)·주소 복사는 원문 번호가 있는 글만 — 사이트가 매긴 번호(meta.verse_numbering 'site…')는 보이지 않는다
+const numbered = !/^site/.test(String(entry.meta?.verse_numbering ?? ""));
 ---
 
 <ArchiveFrame
@@ -74,7 +84,12 @@ const pos = { at: at + 1, total: toc.length, pct: toc.length ? Math.round(((at +
       </div>
       <PreviewNotice status={entry.status} editHref={`/admin/#article/${entry.id}`} />{" "}
       {/* 페이지 피드는 쓰지 않는다 (2026-11-21) */}
-      <article class="doc">
+      {hasGloss && (
+        <div class="verse-view" data-verse-view>
+          <SubTabs items={views} label="보기" />
+        </div>
+      )}
+      <article class="doc" data-numbered={numbered ? "1" : undefined}>
         {entry.summary && <p class="summary">{entry.summary}</p>} <Prose html={entry.body_html ?? ""} />
         <nav class="pager" aria-label="이전·다음 장">
           {prev ? <a href={prev.href}>← {prev.label}</a> : <span></span>}{" "}
@@ -126,6 +141,57 @@ const pos = { at: at + 1, total: toc.length, pct: toc.length ? Math.round(((at +
   })();
 </script>
 
+<!-- 보기 전환(풀이 있는 글) + 문장 위치·주소 복사 (2026-12-03) -->
+<script>
+  import { shareLink } from "../../../../lib/share";
+  const doc = document.querySelector<HTMLElement>(".doc");
+  const view = document.querySelector<HTMLElement>("[data-verse-view]");
+  if (doc && view) {
+    view.addEventListener("click", (e) => {
+      const a = (e.target as Element).closest<HTMLAnchorElement>("a[href^='#view-']");
+      if (!a) return;
+      e.preventDefault();
+      const v = a.getAttribute("href")!.slice(6);
+      if (v === "all") delete doc.dataset.view;
+      else doc.dataset.view = v;
+      view.querySelectorAll("a").forEach((x) => {
+        x.classList.toggle("on", x === a);
+        if (x === a) x.setAttribute("aria-current", "page");
+        else x.removeAttribute("aria-current");
+      });
+    });
+  }
+  if (doc?.dataset.numbered) {
+    const NUM = /^\d+(-\d+)*$/;
+    for (const blk of doc.querySelectorAll(".blk-verse")) {
+      const vs = [...blk.querySelectorAll<HTMLElement>(":scope > .vs[id]")];
+      const first = vs[0]?.id ?? "";
+      for (const el of vs) {
+        const id = el.id;
+        // 원문 번호만: 숫자-숫자 꼴, 절 첫 문장에 딸린 이어진 줄(^절-N)은 빼기
+        if (!NUM.test(id) || (id !== first && id.startsWith(first + "-"))) continue;
+        const ref = document.createElement("div");
+        ref.className = "vs-ref";
+        const link = document.createElement("a");
+        link.href = `#${id}`;
+        link.textContent = `^${id}`;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "URL 복사";
+        btn.setAttribute("aria-label", `${id} 문장 주소 복사`);
+        btn.addEventListener("click", async () => {
+          const r = await shareLink({ url: `${location.pathname}#${id}`, title: document.title });
+          if (r !== "copied" && r !== "failed") return;
+          btn.textContent = r === "copied" ? "복사했습니다" : "복사하지 못했습니다";
+          setTimeout(() => (btn.textContent = "URL 복사"), 2200);
+        });
+        ref.append(link, btn);
+        el.before(ref);
+      }
+    }
+  }
+</script>
+
 <!-- 검색 결과로 들어온 경우(?q=) 본문의 찾은 낱말 강조 — 옛 Pagefind 강조를 대신한다 (2026-11-14) -->
 <script is:inline>
   (() => {
@@ -161,6 +227,9 @@ const pos = { at: at + 1, total: toc.length, pct: toc.length ? Math.round(((at +
 </script>
 
 <style>
+  .verse-view {
+    margin: 0 0 18px;
+  }
   .doc {
     max-width: 760px;
   }

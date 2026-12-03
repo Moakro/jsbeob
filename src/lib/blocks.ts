@@ -376,9 +376,28 @@ export interface EditImage {
 /** schedule = 일정(시작일·끝나는 날·일정 이름) — 저장하면 달력 일정이 된다. 글 하나에 하나 (2026-11-16) */
 export type BlockType = "heading" | "text" | "quote" | "image" | "video" | "link" | "imageref" | "map" | "verse" | "schedule";
 
-/** 절 블록 lines([{a,t}]) ↔ 편집 글("문장 ^a" 줄) */
-export const verseToText = (lines: { a?: string; t: string }[] | undefined) =>
-  (lines ?? []).map((l) => (l.a ? `${l.t} ^${l.a}` : l.t)).join("\n");
+/** 절 블록 lines([{a,t,h?}]) ↔ 편집 글("문장 ^a" 줄). 문장 안 줄바꿈(시구)은 편집 글에서 한 칸 띄움으로 보인다 */
+type VerseLine = { a?: string; t: string; h?: string };
+const flatLine = (t: string) => t.replace(/\s*\n\s*/g, " ");
+export const verseToText = (lines: VerseLine[] | undefined) =>
+  (lines ?? []).map((l) => (l.a ? `${flatLine(l.t)} ^${l.a}` : flatLine(l.t))).join("\n");
+
+/** 편집 글 → lines. 원래 문장(위치가 같은 것)의 풀이(h)는 그대로 잇고, 문장을 고치지 않았으면 줄바꿈도 되살린다 (2026-12-03) */
+function mergeVerseText(text: string, orig: VerseLine[]): VerseLine[] {
+  const byA = new Map(orig.filter((l) => l.a).map((l) => [l.a as string, l]));
+  return text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const m = l.match(/\s*\^([^\s^]+)\s*$/);
+      const a = m ? m[1] : "";
+      const t = m ? l.slice(0, m.index) : l;
+      const o = a ? byA.get(a) : undefined;
+      return { a, t: o && flatLine(o.t) === t ? o.t : t, ...(o?.h ? { h: o.h } : {}) };
+    });
+}
 
 export interface EditBlock {
   _k: string;
@@ -407,6 +426,8 @@ export interface EditBlock {
   end: string;
   /** 일정 블록: 이 일정만의 안내(글자) */
   memo: string;
+  /** 절 블록: 불러온 원래 문장들 — 편집 글에 없는 풀이(h)·줄바꿈을 저장할 때 되살린다 */
+  lines0: VerseLine[] | null;
 }
 
 export function newImage(i: Partial<EditImage>): EditImage {
@@ -437,6 +458,7 @@ export function emptyBlock(type: BlockType): EditBlock {
     start: "",
     end: "",
     memo: "",
+    lines0: null,
   };
 }
 
@@ -446,6 +468,7 @@ export function fromApi(blocks: any[] | null | undefined): EditBlock[] {
     ...emptyBlock(b.type),
     id: b.id,
     text: b.type === "verse" ? verseToText(b.lines) : (b.text ?? ""),
+    lines0: b.type === "verse" && Array.isArray(b.lines) ? b.lines : null,
     source: b.source ?? "",
     caption: b.caption ?? "",
     // 예전 단일 이미지 블록(media_id/key 직접)은 items 하나로 본다
@@ -513,7 +536,9 @@ export function toApi(blocks: EditBlock[]) {
     } else if (b.type === "verse") {
       // 서버가 "문장 ^위치" 줄을 나눠 저장하고, 위치가 없는 새 문장에는 번호를 이어 붙인다
       if (!b.text.trim()) continue;
-      out.push({ ...base, label: b.label, text: b.text });
+      // 풀이·줄바꿈이 있는 문장이 있으면 lines 로 보내 지킨다(그 밖에는 예전처럼 글로)
+      if (b.lines0?.some((l) => l.h || l.t.includes("\n"))) out.push({ ...base, label: b.label, lines: mergeVerseText(b.text, b.lines0) });
+      else out.push({ ...base, label: b.label, text: b.text });
     }
   }
   return out;

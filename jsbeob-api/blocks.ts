@@ -190,9 +190,11 @@ export function normalizeBlocks(raw, opts) {
       for (const it of raw2) {
         if (!it || typeof it !== "object") throw new BlockError("절 블록 형식이 잘못되었습니다");
         const t = s(it.t, 5e3, "문장");
+        // h = 풀이(한글본). 원문(한자+독음) 문장마다 따로 두는 현대어 풀이 — 있는 문장만 (2026-12-03)
+        const h = s(it.h, 5e3, "풀이");
         const a = it.a === void 0 || it.a === null || it.a === "" ? "" : String(it.a);
         if (a && !ANCHOR_RE.test(a)) throw new BlockError(`문장 위치 표시 ^${a} 가 잘못되었습니다 (영문·숫자·-·_ 40자 이내)`);
-        if (t) lines.push({ a, t });
+        if (t) lines.push(h ? { a, t, h } : { a, t });
       }
       if (lines.length) block = { id, type, ...label ? { label } : {}, lines };
       else if (label) throw new BlockError("절 블록에 문장이 없습니다");
@@ -579,7 +581,12 @@ export function renderBlocks(blocks, ctx) {
     }
     if (b.type === "verse") {
       const label = b.label ? `<h3 class="vlabel">${esc(b.label)}</h3>` : "";
-      const ps = (b.lines ?? []).map((l) => `<p class="vs"${l.a ? ` id="${esc(l.a)}"` : ""}>${wikiText(l.t ?? "")}</p>`).join("");
+      // 풀이(h)가 있는 문장은 원문(.vs-o)과 풀이(.vs-h) 두 층 — 위치 id 는 둘을 감싼 .vs 에 (2026-12-03)
+      const ps = (b.lines ?? []).map((l) => {
+        const idA = l.a ? ` id="${esc(l.a)}"` : "";
+        if (l.h) return `<div class="vs has-h"${idA}><p class="vs-o">${wikiText(l.t ?? "")}</p><p class="vs-h">${wikiText(l.h)}</p></div>`;
+        return `<p class="vs"${idA}>${wikiText(l.t ?? "")}</p>`;
+      }).join("");
       return `<section class="blk blk-verse"${idAttr}>${label}${ps}</section>`;
     }
     if (b.type === "schedule") {
@@ -688,7 +695,7 @@ export function plainFromBlocks(blocks, ctx) {
   return blocks.map((b) => {
     if (b.type === "heading") return b.text ?? "";
     if (b.type === "text") return stripInlineLinks(b.text);
-    if (b.type === "verse") return [b.label, ...(b.lines ?? []).map((l) => stripWiki(l.t))].filter(Boolean).join("\n");
+    if (b.type === "verse") return [b.label, ...(b.lines ?? []).flatMap((l) => [stripWiki(l.t), l.h ? stripWiki(l.h) : ""])].filter(Boolean).join("\n");
     if (b.type === "quote") return [b.text, b.source ? `— ${b.source}` : ""].filter(Boolean).join("\n");
     if (b.type === "image") return [b.caption, ...imageItems(b).map((i) => i.caption)].filter(Boolean).join("\n");
     if (b.type === "video" || b.type === "imageref") return b.caption ?? "";
