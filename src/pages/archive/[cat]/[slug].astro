@@ -175,12 +175,13 @@ const groups = ["서문", "본문", "부록"]
   .map((g) => ({ g, items: chapterCards.filter((c) => c.group === g) }))
   .filter((x) => x.items.length);
 // 권 묶음 책(장 글 meta.권, 2026-12-03, jsbooks 천지개벽경 목차) — '권 N · ○○편(한자) 辛丑 1901' 제목 + 장 번호 버튼.
-// 권이 없는 장(서문·부록)은 제 자리에 제목 버튼으로. 권 없는 책은 위 카드 차례 그대로.
+// 권이 없는 장(서문·부록)은 제 자리에 제목 버튼으로. 권 없는 책은 아래 카드 차례 그대로.
 const volSections: { head: string; sub: string; items: { label: string; href: string; slug: string }[] }[] = [];
 if (chapters.some((c) => volumeOf(c.meta))) {
   for (const c of chapterCards) {
     const v = volumeOf(chapters[c.i].meta);
-    const head = v ? v.title : c.group;
+    // 권 없는 장은 권들 앞이면 '서문', 뒤면 '부록'
+    const head = v ? v.title : volSections.length ? "부록" : "서문";
     let sec = volSections[volSections.length - 1];
     if (!sec || sec.head !== head) volSections.push((sec = { head, sub: v?.sub ?? "", items: [] }));
     sec.items.push({ label: v ? String(v.chap ?? sec.items.length + 1) : chapters[c.i].title, href: c.href, slug: c.slug });
