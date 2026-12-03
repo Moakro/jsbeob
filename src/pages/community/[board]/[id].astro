@@ -2,6 +2,7 @@
 import Base from "../../../layouts/Base.astro";
 import { BOARDS, postHref } from "../../../lib/api";
 import PostView from "../../../components/board/PostView.svelte";
+import PostPreload from "../../../components/board/PostPreload.astro";
 import CommunityHome from "../../../components/community/CommunityHome.astro";
 import CommunityTabs from "../../../components/community/CommunityTabs.astro";
 import BoardMineTabs from "../../../components/board/BoardMineTabs.svelte";
@@ -47,6 +48,7 @@ const boardLabel = board === "news" ? "소식" : "오리알터";
   )
 ) : (
   <Base title={meta.label} tight>
+    <PostPreload slot="head" board={board} id={id} />
     {board === "help" && <CommunityTabs current="help" />}
     <PageTitle title={meta.label} as="p">
       {board === "help" && KAKAO_CHANNEL_URL && (

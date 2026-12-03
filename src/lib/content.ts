@@ -196,6 +196,22 @@ export async function getPostMeta(request: Request, id: string) {
 export const listRecentNews = async (request: Request, limit = 4) =>
   (await contentGet(`/api/posts?board=news&limit=${limit}`, request).catch(() => null))?.posts ?? [];
 
+/** 소식 탭 첫 쪽(NewsList '전체' 1쪽과 같은 요청, 비회원 기준) — 목록에 쓰는 칸만 (2026-12-03) */
+export const getNewsFirstPage = async (request: Request, limit = 10) => {
+  const r = await contentGet(`/api/posts?board=news&limit=${limit}&page=1&with_hidden=1`, request).catch(() => null);
+  if (!r?.posts) return null;
+  const posts = (r.posts as any[]).map((p) => ({
+    id: p.id,
+    title: p.title,
+    created_at: p.created_at,
+    is_pinned: p.is_pinned,
+    is_hidden: p.is_hidden,
+    is_pending: p.is_pending,
+    period: p.period ?? null,
+  }));
+  return { posts, page: r.page ?? 1, pages: r.pages ?? 1 };
+};
+
 export const listLibraryCategories = async (request: Request) =>
   (await contentGet("/api/library/categories", request).catch(() => null))?.categories ?? DEFAULT_LIBRARY_CATEGORIES;
 

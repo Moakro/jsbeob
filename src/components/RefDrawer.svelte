@@ -987,6 +987,7 @@
     class="sd"
     class:is-sheet={sheet}
     class:is-modal={modal && !sheet}
+    class:is-map={mapPage && !modal && !sheet}
     class:is-dragging={sheet && dragH !== null}
     style:height={sheet ? `${sheetH}px` : null}
     aria-label="자료 서랍"
@@ -1509,6 +1510,10 @@
     background: var(--color-bg);
     box-shadow: -8px 0 24px #28190f2e;
     animation: sd-in 0.18s ease-out;
+  }
+  /* 지도 페이지 넓은 화면: 상단 메뉴(지금 '지도' 강조) 아래에서 시작 — 메뉴를 덮지 않게 (2026-12-03 오너) */
+  .sd.is-map {
+    top: var(--header-h);
   }
   .sd.is-modal {
     top: var(--jb-sd-top, 0px);

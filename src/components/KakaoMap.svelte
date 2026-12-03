@@ -1193,6 +1193,16 @@
     align-items: flex-start;
     gap: 10px;
   }
+  /* 넓은 화면에서 장소 서랍(오른쪽 420px)이 열려 있으면 검색 칸의 왼쪽 끝은 그대로 두고 오른쪽 끝을 서랍 왼쪽 12px 앞까지로
+     — 돋보기 버튼이 서랍 밑에 깔리지 않게 (2026-12-03 오너). 좁은 화면(아래 시트)은 그대로 */
+  @media (min-width: 861px) {
+    :global(body:has(aside.sd.is-map)) .km-search {
+      --km-sw: min(480px, calc(100% - 360px));
+      left: calc(50% - var(--km-sw) / 2);
+      transform: none;
+      width: min(var(--km-sw), calc(50% + var(--km-sw) / 2 - min(420px, 100vw) - 12px));
+    }
+  }
   @media (max-width: 760px) {
     .km-search {
       left: 12px;

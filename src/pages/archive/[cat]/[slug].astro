@@ -14,6 +14,7 @@ import {
 } from "../../../lib/content";
 import { articleRows, postRows } from "../../../lib/library-rows";
 import PostView from "../../../components/board/PostView.svelte";
+import PostPreload from "../../../components/board/PostPreload.astro";
 import AdminEditLink from "../../../components/content/AdminEditLink.astro";
 import ArchiveFrame from "../../../components/content/ArchiveFrame.astro";
 import ContentGallery from "../../../components/content/ContentGallery.astro";
@@ -237,6 +238,7 @@ const pageTitle = entry?.title ?? post?.title ?? "";
           </article>{" "}
         </Fragment>
       )}{" "}
+      {post && <PostPreload slot="head" board={LIBRARY_BOARD} id={post.id} />}
       {post && (
         <div class="post-wrap">
           {" "}
