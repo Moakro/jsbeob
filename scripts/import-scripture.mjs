@@ -6,6 +6,7 @@
 //                [--status published|draft|keep] [--no-book] [--dry]
 //   --status keep : 이미 있는 글은 지금 공개 상태를 그대로 두고(새 글만 draft), 본문만 바꾼다
 //   --no-book     : 책 글(부모)은 건드리지 않고 이미 있는 책 아래 장만 수정한다(책 slug 로 찾음)
+//   --gloss <json>: 문장 풀이(한글본) — jsbooks _mappings 형식 {"verses":{"1-1-1":{"hangeul":"…"}}}. 위치가 같은 문장에 h 로 붙인다 (2026-12-03)
 //
 // 입력 폴더: 00_서문.md, 01_제1장.md … 99_부록.md (파일 이름 순서 = 장 순서)
 //   프론트매터: scripture, scripture_hanja, 편자, 편자_한자, 장, 장_이름, section(preface|appendix)
@@ -33,6 +34,7 @@ const API = opt("api", `http://127.0.0.1:${PORTS.api}`);
 const STATUS = opt("status", "published");
 const DRY = args.includes("--dry");
 const NO_BOOK = args.includes("--no-book");
+const GLOSS = opt("gloss") ? JSON.parse(readFileSync(opt("gloss"), "utf8")).verses ?? {} : null;
 const COOKIE = process.env.JB_SESSION ? `jb_session=${process.env.JB_SESSION}` : "";
 if (!dir || !BOOK) {
   console.error("사용: JB_SESSION=… node scripts/import-scripture.mjs <폴더> --book <책slug> [--kind book] [--dry]");
@@ -64,6 +66,12 @@ for (const f of files) {
   const key = sec === "preface" ? "preface" : sec === "appendix" ? "appendix" : String(data.장);
   const title = sec === "preface" ? "서문" : sec === "appendix" ? "부록" : `제${data.장}장${data.장_이름 ? ` ${data.장_이름}` : ""}`;
   const { blocks, noAnchor } = toBlocks(body, sec ? sec : null);
+  if (GLOSS)
+    for (const b of blocks)
+      for (const l of b.lines ?? []) {
+        const h = l.a && GLOSS[l.a]?.hangeul?.trim();
+        if (h) l.h = h;
+      }
   const sentences = blocks.filter((b) => b.type === "verse").reduce((n, b) => n + b.lines.length, 0);
   chapters.push({
     key,
@@ -80,7 +88,8 @@ for (const f of files) {
 console.log(`책 ${bookMeta.scripture} (${BOOK}) — 장 ${chapters.length}개`);
 for (const c of chapters) {
   const verses = c.blocks.filter((b) => b.type === "verse").length;
-  console.log(`  ${c.file} → ${c.slug} "${c.title}" 절블록 ${verses} 문장 ${c.sentences}${c.noAnchor ? ` (위치 없는 문장 ${c.noAnchor})` : ""}`);
+  const glossed = c.blocks.reduce((n, b) => n + (b.lines ?? []).filter((l) => l.h).length, 0);
+  console.log(`  ${c.file} → ${c.slug} "${c.title}" 절블록 ${verses} 문장 ${c.sentences}${glossed ? ` 풀이 ${glossed}` : ""}${c.noAnchor ? ` (위치 없는 문장 ${c.noAnchor})` : ""}`);
 }
 if (DRY) process.exit(0);
 

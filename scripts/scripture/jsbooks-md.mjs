@@ -25,7 +25,8 @@ export function toBlocks(body, fallback) {
   let seq = 0;
   let noAnchor = 0;
   const flush = () => {
-    const joined = buf.join(" ").trim();
+    // 문단 안 줄바꿈(시구·칙문)은 문장 안 \n 으로 남긴다 — 화면은 pre-line 으로 줄을 나눈다 (2026-12-03)
+    const joined = buf.join("\n").trim();
     buf = [];
     if (!joined) return;
     const m = joined.match(/\s*\^([\w-]+)\s*$/);

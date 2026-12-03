@@ -1591,7 +1591,7 @@ function verseSubs(json5, terms, href) {
   const out = [];
   for (const b of blocks) {
     if (b.type !== "verse") continue;
-    const lines = (b.lines ?? []).map((l) => ({ a: l.a, t: stripWiki(l.t) }));
+    const lines = (b.lines ?? []).map((l) => ({ a: l.a, t: stripWiki(l.h ? `${l.t} ${l.h}` : l.t) }));
     const all = low(lines.map((l) => l.t).join(" "));
     if (!terms.some((t) => all.includes(low(t)))) continue;
     const first = lines.find((l) => terms.some((t) => low(l.t).includes(low(t)))) ?? lines[0];
@@ -1604,7 +1604,7 @@ function blocksPlain(json5) {
   const blocks = parseStoredBlocks(json5);
   if (!blocks) return "";
   return blocks.flatMap((b) => [
-    b.type === "verse" ? [b.label, ...(b.lines ?? []).map((l) => stripWiki(l.t))].filter(Boolean).join("\n") : null,
+    b.type === "verse" ? [b.label, ...(b.lines ?? []).flatMap((l) => [stripWiki(l.t), l.h ? stripWiki(l.h) : ""])].filter(Boolean).join("\n") : null,
     b.type === "heading" || b.type === "text" || b.type === "quote" ? b.text : null,
     b.type === "quote" ? b.source : null,
     b.caption,
