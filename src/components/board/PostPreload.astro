@@ -1,0 +1,13 @@
+---
+// 글 보기(PostView)가 처음에 부를 API 를 HTML 에서 미리 요청한다 — 컴포넌트 JS 가 내려오기 전에 받아 두면 본문이 빨리 그려진다.
+// 주소·옵션(같은 출처, credentials same-origin)이 PostView onMount 의 요청과 똑같아야 그 응답을 그대로 쓴다 (2026-12-03 속도 개선)
+// 쓰는 법: PostView 를 쓰는 페이지에서 <PostPreload slot="head" board={…} id={…} />
+const { board, id } = Astro.props as { board: string; id: string };
+const ok = /^[A-Za-z0-9_-]+$/;
+const urls =
+  ok.test(board) && ok.test(id)
+    ? ["/api/me", `/api/boards/${board}`, `/api/posts/${id}`, `/api/comments?target=post:${id}`]
+    : [];
+---
+
+{urls.map((u) => <link rel="preload" as="fetch" href={u} crossorigin="anonymous" />)}

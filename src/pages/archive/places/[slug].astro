@@ -6,6 +6,7 @@ import { getPlace, listLibraryCategories, listPlaceIndex, listThemes } from "../
 import { placeRecentGroups, placeSideItems } from "../../../lib/library-rows";
 import { findTheme, themeFrame } from "../../../lib/theme-place";
 import PostView from "../../../components/board/PostView.svelte";
+import PostPreload from "../../../components/board/PostPreload.astro";
 import ArchiveFrame from "../../../components/content/ArchiveFrame.astro";
 import PlaceDoc from "../../../components/content/PlaceDoc.astro";
 import PreviewNotice from "../../../components/content/PreviewNotice.astro";
@@ -51,6 +52,7 @@ if (theme) {
       prev={prev}
       next={next}
     >
+      <PostPreload slot="head" board={theme.post.board} id={theme.post.id} />
       <div class="post-wrap">
         <PostView client:load board={theme.post.board} id={theme.post.id} crumbs={false} themePoints={frame.points} themeChip={frame.chip} />
       </div>

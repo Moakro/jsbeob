@@ -6,6 +6,7 @@
 import { getArticle, getPlace, listBranches, listLibraryCategories } from "../../../../lib/content";
 import { findTheme, themeFrame } from "../../../../lib/theme-place";
 import PostView from "../../../../components/board/PostView.svelte";
+import PostPreload from "../../../../components/board/PostPreload.astro";
 import ThemeRows from "../../../../components/content/ThemeRows.svelte";
 import AboutDoc from "../../../../components/content/AboutDoc.astro";
 import PlaceDoc from "../../../../components/content/PlaceDoc.astro";
@@ -64,6 +65,7 @@ const description = (place ?? about)?.summary ?? void 0;
       />
     )
   }
+  {page.type === "post" && <PostPreload slot="head" board={page.board} id={page.id} />}
   {
     page.type === "post" ? (
       <div class="post-wrap">

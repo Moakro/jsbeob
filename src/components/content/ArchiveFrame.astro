@@ -13,6 +13,7 @@ const split = side.length > 0 || !!themePoints?.length;
 ---
 
 <Base title={title} description={description} tight>
+  <slot name="head" slot="head" />
   {" "}
   <ArchiveTabs current={current} categories={categories} />
   <div class:list={[{ "doc-split": split }]}>

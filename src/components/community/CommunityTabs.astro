@@ -1,11 +1,11 @@
 ---
 // 도생광장 탭 줄(좁은 화면) — 도생광장 첫 화면과 문의 게시판·문의 글이 같은 줄을 쓴다 (2026-12-02 오너 결정, 점검 4절 ①).
-// 오리알터·소식·앨범·회원 = 도생광장 첫 화면 안의 칸(data-mtab, 첫 화면에서는 CommunityHome 스크립트가 주소 이동 없이 바꾼다),
+// 오리알터·알림(탭 이름, 2026-12-03 오너 — 칸·주소 key 는 news 그대로)·앨범·회원 = 도생광장 첫 화면 안의 칸(data-mtab, 첫 화면에서는 CommunityHome 스크립트가 주소 이동 없이 바꾼다),
 // 문의 = 문의 게시판(/community/help/). current = 켜질 탭 key. 넓은 화면은 칸이 나란히 보여 줄을 숨긴다(예전과 같음).
 const { current = "feed" } = Astro.props;
 const COMMUNITY_TABS = [
   { key: "feed", label: "오리알터", href: "/community/" },
-  { key: "news", label: "소식", href: "/community/#news" },
+  { key: "news", label: "알림", href: "/community/#news" },
   { key: "album", label: "앨범", href: "/community/#album" },
   { key: "members", label: "회원", href: "/community/#members" },
   { key: "help", label: "문의", href: "/community/help/", page: true },

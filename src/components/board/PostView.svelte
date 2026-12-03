@@ -137,35 +137,36 @@
     return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
 
-  async function loadComments() {
+  async function fetchComments(): Promise<any[]> {
     try {
       const res = await fetch(`/api/comments?target=post:${id}`, { credentials: "same-origin" });
       const data = await res.json();
-      comments = data.comments ?? [];
+      return data.comments ?? [];
     } catch {
-      comments = [];
+      return [];
     }
+  }
+  async function loadComments() {
+    comments = await fetchComments();
   }
 
   onMount(async () => {
-    try {
-      me = (await api.me()).user;
-    } catch {}
-    try {
-      cfg = (await api.board(board)).board;
-    } catch {}
-    try {
-      const r = await api.getPostOrLocked(id);
-      if ("locked" in r) locked = r.locked;
-      else {
-        post = r.post;
-        await loadComments();
-      }
-    } catch (e) {
+    // 로그인·게시판 설정·글·댓글은 서로 기다릴 필요가 없다 — 한꺼번에 보내고(한국→LA 왕복이 길다),
+    // 모두 받은 뒤 한 번에 그린다(댓글이 늦게 들어와 아래가 밀리지 않게). 페이지가 이 주소들을 미리 받아 둔다(PostPreload) (2026-12-03 속도 개선)
+    const commentsP = fetchComments();
+    const [meR, cfgR, postR] = await Promise.allSettled([api.me(), api.board(board), api.getPostOrLocked(id)]);
+    if (meR.status === "fulfilled") me = meR.value.user;
+    if (cfgR.status === "fulfilled") cfg = cfgR.value.board;
+    if (postR.status === "rejected") {
+      const e = postR.reason;
       error = e instanceof Error ? e.message : "불러오기 실패";
-    } finally {
-      loading = false;
+    } else if ("locked" in postR.value) locked = postR.value.locked;
+    else {
+      const list = await commentsP;
+      post = postR.value.post;
+      comments = list;
     }
+    loading = false;
     // 달력·다가오는 날에서 일정을 눌러 #b-블록번호 로 들어오면 그 일정 카드로 이동·강조 (2026-11-16)
     if (post && location.hash.startsWith("#b-")) {
       await tick();
@@ -214,7 +215,7 @@
 </script>
 
 {#if loading}
-  <p class="state">불러오는 중…</p>
+  <p class="state pv-wait">불러오는 중…</p>
 {:else if locked}
   <div class="locked-post">
     <p class="lock-title"><span class="lock">🔒 비공개</span> 비공개 글입니다.</p>
@@ -464,6 +465,14 @@
   }
   .state.err {
     color: var(--color-primary);
+  }
+  /* 글을 기다리는 동안만 화면 높이만큼 자리를 잡고 바닥글을 그리지 않는다 — 본문이 들어올 때 바닥글이 화면 안에서
+     밀려 내려가거나(긴 글), 화면 밖에서 올라오지(짧은 글) 않게(CLS). 글이 그려지면 둘 다 없어진다 (2026-12-03 속도 개선) */
+  .state.pv-wait {
+    min-height: 100vh;
+  }
+  :global(body:has(.pv-wait) > footer.site-footer) {
+    visibility: hidden;
   }
   .post {
     max-width: 760px;

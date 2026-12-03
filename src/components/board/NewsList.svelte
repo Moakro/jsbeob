@@ -20,6 +20,7 @@
     inquiry = false,
     tab = "all",
     ontab,
+    initial = null,
   }: {
     current?: string | null;
     /** kind: 고른 글의 탭(일정 글 → schedule, 나머지 → news) */
@@ -32,6 +33,9 @@
     tab?: NewsTab | null;
     /** 있으면 목록 위에 탭 '전체 / 일정 / 소식'(알림 모달에서만) */
     ontab?: (t: NewsTab) => void;
+    /** 서버가 미리 넣은 첫 쪽('전체' 1쪽) — 있으면 처음부터 목록을 그리고, 화면에서는 같은 쪽을 조용히 다시 읽는다.
+     *  소식 글 주소로 들어와 좁은 화면 첫 칸이 '소식' 탭일 때 목록이 늦게 들어와 바닥글이 밀리지 않게(CLS) (2026-12-03) */
+    initial?: { posts: PostSummary[]; page: number; pages: number } | null;
   } = $props();
   const TABS: { value: NewsTab; label: string }[] = [
     { value: "all", label: "전체" },
@@ -39,20 +43,22 @@
     { value: "news", label: "소식" },
   ];
 
-  let rows = $state<PostSummary[]>([]);
-  let page = $state(1);
-  let pages = $state(1);
-  let loading = $state(true);
+  let rows = $state<PostSummary[]>(untrack(() => initial?.posts ?? []));
+  let page = $state(untrack(() => initial?.page ?? 1));
+  let pages = $state(untrack(() => initial?.pages ?? 1));
+  let loading = $state(untrack(() => !initial));
+  /** 첫 읽기를 조용히(흐리게 하지 않고, 실패해도 서버 목록을 그대로) — 서버 첫 쪽이 있을 때 */
+  let quietFirst = untrack(() => !!initial && tab === "all");
   let error = $state<string | null>(null);
   let me = $state<MeUser | null>(null);
 
   // 탭을 빨리 바꿀 때 늦게 온 앞 탭 응답이 덮어쓰지 않게
   let seq = 0;
-  async function load(p: number) {
+  async function load(p: number, quiet = false) {
     const k = tab;
     if (!k) return;
     const my = ++seq;
-    loading = true;
+    if (!quiet) loading = true;
     error = null;
     try {
       const r = await api.listPosts({ board: "news", page: p, limit: size, with_hidden: true, kind: k === "all" ? undefined : k });
@@ -61,7 +67,7 @@
       page = r.page ?? p;
       pages = r.pages ?? 1;
     } catch (e) {
-      if (my === seq) error = e instanceof Error ? e.message : "불러오지 못했습니다";
+      if (my === seq && !quiet) error = e instanceof Error ? e.message : "불러오지 못했습니다";
     } finally {
       if (my === seq) loading = false;
     }
@@ -69,7 +75,12 @@
 
   // 탭이 정해지거나 바뀌면 첫 쪽부터 — 같은 탭이면 다시 읽지 않는다(목록에서 글을 골라도 쪽 그대로)
   $effect(() => {
-    if (tab) untrack(() => load(1));
+    if (tab)
+      untrack(() => {
+        const q = quietFirst;
+        quietFirst = false;
+        load(1, q);
+      });
   });
 
   onMount(() => {
