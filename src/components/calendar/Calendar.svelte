@@ -13,6 +13,7 @@
     categoryBadgeClass,
     categoryFullLabel,
   } from "../../lib/calendar-events";
+  import { periodEnded } from "../../data/date-text";
 
   interface Props {
     initialYear: number;
@@ -324,6 +325,9 @@
       openedId = occ.source.category !== "기념일" && occ.source.memo ? occ.source.id : null;
     }
   }
+  /** 끝난 일정 — 알림 목록과 같은 판단(periodEnded, 한국 날짜·브라우저에서 계산). 기간 일정은 끝나는 날이 지나야 (2026-12-03 오너) */
+  const isEnded = (occ: OccurrenceEvent) =>
+    occ.source.category === "일정" && periodEnded({ start: occ.occursOn, end: occ.endOn });
   const opened = $derived(openedId ? (monthEvents.find((e) => e.id === openedId && !e.source_post_id) ?? null) : null);
   const todayIso = $derived(today ? isoDate(today) : "");
   const selectedIsToday = $derived(!!today && !!selectedDate && sameDay(selectedDate, today));
@@ -397,6 +401,7 @@
               class={`ev-pill ${categoryBadgeClass(occ.source.category)}`}
               class:linked
               class:today={isToday}
+              class:ended={isEnded(occ)}
               onclick={() => openOcc(occ)}
               title={`${categoryFullLabel(occ.source.category)} · ${occ.source.title} · ${occ.occursOn}${isToday ? " (오늘)" : ""} — ${linked ? "눌러서 일정 보기" : "눌러서 그날로 이동"}`}
             >
@@ -477,6 +482,7 @@
                   <span
                     class={`ev-title-pill ${categoryBadgeClass(occ.source.category)}`}
                     class:linked={!!occ.source.source_post_id}
+                    class:ended={isEnded(occ)}
                     data-news-post={occ.source.source_post_id || undefined}
                     data-post-board={occ.source.source_board || undefined}
                     data-post-category={occ.source.source_category || undefined}
@@ -962,6 +968,10 @@
     background: transparent;
     border-color: currentColor;
     color: var(--color-secondary, #1e6e6e);
+  }
+  /* 끝난 일정 — 알림 목록(NewsList·NewsRows)과 같은 흐린 글자색, 테두리도 따라감 (2026-12-03 오너) */
+  .cat-plan.ended {
+    color: var(--color-muted, #8a807a);
   }
   /* 상단 상자의 일정 배지는 칸 안 일정 배지와 같은 네모 (기념일 배지는 원래 둥근 모양 그대로) */
   .ev-pill.cat-plan {
