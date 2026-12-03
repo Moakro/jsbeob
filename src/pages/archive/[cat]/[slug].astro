@@ -187,6 +187,12 @@ if (chapters.some((c) => volumeOf(c.meta))) {
     sec.items.push({ label: v ? String(v.chap ?? sec.items.length + 1) : chapters[c.i].title, href: c.href, slug: c.slug });
   }
 }
+// 이어 읽기 버튼에 권을 붙이려고 장 slug → '권 N' (권 묶음 책만, 2026-12-03)
+const resumeVols: Record<string, string> = {};
+for (const c of chapterCards) {
+  const v = volumeOf(chapters[c.i].meta);
+  if (v) resumeVols[c.slug] = `권 ${v.n}`;
+}
 const firstHref = chapterCards[0]?.href ?? null;
 const pageTitle = entry?.title ?? post?.title ?? "";
 ---
@@ -212,7 +218,7 @@ const pageTitle = entry?.title ?? post?.title ?? "";
           <article class="doc">
             {" "}
             {isBook ? (
-              <div class="cover" data-book={entry.slug}>
+              <div class="cover" data-book={entry.slug} data-vols={Object.keys(resumeVols).length ? JSON.stringify(resumeVols) : undefined}>
                 {byline && <p class="byline">{byline}</p>}
                 {entry.summary && <p class="intro">{entry.summary}</p>}
                 <p class="read">
@@ -445,7 +451,12 @@ const pageTitle = entry?.title ?? post?.title ?? "";
     if (!last || !last.href) return;
     const a = cover.querySelector("[data-resume]");
     a.href = last.href;
-    a.textContent = "이어 읽기 · " + (last.title || "");
+    // 권 묶음 책이면 목차 데이터에서 그 장의 권을 찾아 붙인다 — 옛 기록(slug 만 있는 것)도 같은 방식
+    let vol = "";
+    try {
+      vol = (JSON.parse(cover.dataset.vols || "{}") || {})[last.slug] || "";
+    } catch {}
+    a.textContent = "이어 읽기 · " + (vol ? vol + " · " : "") + (last.title || "");
     a.hidden = false;
   })();
 </script>
