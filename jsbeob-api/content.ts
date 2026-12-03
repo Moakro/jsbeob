@@ -287,10 +287,11 @@ async function viewerVis(req, ctx) {
 const visSql = (v, col = "status") => v === "preview" ? "1=1" : v === "admin" ? `${col} IN ('published','draft')` : `${col}='published'`;
 async function loadChapters(env, bookId, vis) {
   const rs = await env.DB.prepare(
-    `SELECT id, slug, title, title_hanja, status, sort_order FROM articles WHERE parent_id=?${vis ? ` AND ${visSql(vis)}` : ""}
+    `SELECT id, slug, title, title_hanja, status, sort_order, meta FROM articles WHERE parent_id=?${vis ? ` AND ${visSql(vis)}` : ""}
       ORDER BY sort_order, title`
   ).bind(bookId).all();
-  return rs.results ?? [];
+  // meta: 권 묶음(권·권_이름·권_이름_한자·연도·연도_간지)을 목차·장 위치에 쓴다 (2026-12-03)
+  return (rs.results ?? []).map((r) => ({ ...r, meta: parseMeta(r.meta) }));
 }
 async function publicListArticles(req, env, ctx) {
   const url = new URL(req.url);

@@ -37,6 +37,29 @@ export const chapterKey = (bookSlug: string, chapSlug: string) =>
   chapSlug.startsWith(`${bookSlug}-`) && chapSlug.length > bookSlug.length + 1 ? chapSlug.slice(bookSlug.length + 1) : chapSlug;
 export const chapterHref = (kind: string, bookSlug: string, chapSlug: string) =>
   `${articleHref(kind, bookSlug)}${encodeURIComponent(chapterKey(bookSlug, chapSlug))}/`;
+/** 권 묶음 — 장 글 meta 의 권·권_이름·권_이름_한자·연도·연도_간지(jsbooks 프론트매터와 같은 이름, 2026-12-03).
+ *  권이 없으면 null(묶음 없는 책은 지금 목차 그대로) */
+export function volumeOf(meta: Record<string, unknown> | null | undefined) {
+  const n = Number(meta?.["권"]);
+  if (!Number.isInteger(n) || n < 1) return null;
+  const name = meta?.["권_이름"] ? String(meta["권_이름"]) : "";
+  const hanja = meta?.["권_이름_한자"] ? String(meta["권_이름_한자"]) : "";
+  const sub = [meta?.["연도_간지"], meta?.["연도"]].filter((x) => x != null && x !== "").join(" ");
+  const chap = Number(meta?.["장"]);
+  return {
+    n,
+    name,
+    /** "권 1 · 신축편(辛丑篇)" */
+    title: `권 ${n}${name ? ` · ${name}${hanja ? `(${hanja})` : ""}` : ""}`,
+    /** "권 1 신축편" — 장 화면 위쪽 줄 */
+    short: `권 ${n}${name ? ` ${name}` : ""}`,
+    /** "辛丑 1901" */
+    sub,
+    /** 권 안의 장 번호(meta.장) */
+    chap: Number.isInteger(chap) && chap > 0 ? chap : null,
+  };
+}
+
 /** content/scripture 시절의 옛 경로(/archive/<책>/…)를 받아 줄 책 — 2026-11-14 DB 전환 후에도 주소 유지 */
 export const LEGACY_SCRIPTURE_BOOKS = new Set(["hwaeundang-silgi"]);
 export const libPostHref = (category: string | null | undefined, id: string) =>
