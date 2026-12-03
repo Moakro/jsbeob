@@ -1,6 +1,6 @@
 ---
 import { articleHref, chapterHref, getArticle, listLibraryCategories } from "../../../../lib/content";
-import { chapterKey } from "../../../../lib/library";
+import { chapterKey, volumeOf } from "../../../../lib/library";
 import AdminEditLink from "../../../../components/content/AdminEditLink.astro";
 import ArchiveFrame from "../../../../components/content/ArchiveFrame.astro";
 import PageTitle from "../../../../components/content/PageTitle.astro";
@@ -36,10 +36,20 @@ const toc = (entry.chapters ?? []).map((c) => ({
   hanja: c.title_hanja,
   href: chapterHref(key, bookSlug, c.slug) + q,
   on: c.id === entry.id,
+  // 권 묶음 책은 옆 차례에도 권 제목 줄 (2026-12-03)
+  group: volumeOf(c.meta)?.title,
+  // 이전·다음 글자: 권이 바뀌는 곳만 '권 2 임인편 1장'처럼 권을 붙인다
+  nav:
+    volumeOf(c.meta) && volumeOf(c.meta)!.n !== volumeOf(entry.meta)?.n ? `${volumeOf(c.meta)!.short} ${c.title}` : c.title,
 }));
+// 권 묶음 책(장 글 meta.권, 2026-12-03): 위쪽 줄 '책 · 권 N ○○편', 진행 막대는 권 안에서 'N / 11장'
+const vol = volumeOf(entry.meta);
+const volChaps = vol ? (entry.chapters ?? []).filter((c) => volumeOf(c.meta)?.n === vol.n) : [];
+const volAt = volChaps.findIndex((c) => c.id === entry.id) + 1;
+const volPos = vol && volAt > 0 ? { at: volAt, total: volChaps.length, pct: Math.round((volAt / volChaps.length) * 100) } : null;
 const at = toc.findIndex((t) => t.on);
-const prev = at > 0 ? { href: toc[at - 1].href, label: toc[at - 1].title } : null;
-const next = at >= 0 && at < toc.length - 1 ? { href: toc[at + 1].href, label: toc[at + 1].title } : null;
+const prev = at > 0 ? { href: toc[at - 1].href, label: toc[at - 1].nav } : null;
+const next = at >= 0 && at < toc.length - 1 ? { href: toc[at + 1].href, label: toc[at + 1].nav } : null;
 const bookHref = articleHref(key, bookSlug) + q;
 // 위치 표시 (2026-11-21) — 몇 번째 장인지, 이어 읽기용 기록
 const pos = { at: at + 1, total: toc.length, pct: toc.length ? Math.round(((at + 1) / toc.length) * 100) : 0 };
@@ -67,19 +77,26 @@ const numbered = !/^site/.test(String(entry.meta?.verse_numbering ?? ""));
 >
       <PageTitle
         title={entry.title}
-        hanja={entry.title_hanja}
-        parent={{ href: bookHref, label: book.title }}
+        hanja={entry.title_hanja ?? vol?.sub}
+        parent={{ href: bookHref, label: vol ? `${book.title} · ${vol.short}` : book.title }}
       >
         <AdminEditLink href={`/admin/#article/${entry.id}`} inline />
       </PageTitle>{" "}
-      <div class="where" aria-label={`${book.title} ${pos.total}개 장 중 ${pos.at}번째`}>
-        <span class="pos">{pos.at} / {pos.total}</span>
-        <span class="bar" aria-hidden="true"><i style={`width:${pos.pct}%`}></i></span>
-      </div>
+      {volPos ? (
+        <div class="where" aria-label={`${vol!.short} ${volPos.total}개 장 중 ${volPos.at}번째`}>
+          <span class="pos">{volPos.at} / {volPos.total}장</span>
+          <span class="bar" aria-hidden="true"><i style={`width:${volPos.pct}%`}></i></span>
+        </div>
+      ) : (
+        <div class="where" aria-label={`${book.title} ${pos.total}개 장 중 ${pos.at}번째`}>
+          <span class="pos">{pos.at} / {pos.total}</span>
+          <span class="bar" aria-hidden="true"><i style={`width:${pos.pct}%`}></i></span>
+        </div>
+      )}
       <!-- 지금 읽는 절 — 스크롤하면 위에 붙어 따라온다(아래 스크립트) -->
       <div class="now-pin" aria-hidden="true">
         <div class="now" data-now>
-          <a href={bookHref}>{book.title}</a><span class="sep">›</span><span>{entry.title}</span><span class="sep">›</span><strong data-now-verse></strong>
+          <a href={bookHref}>{book.title}</a><span class="sep">›</span>{vol && <Fragment><span>{vol.short}</span><span class="sep">›</span></Fragment>}<span>{entry.title}</span><span class="sep" data-now-sep>›</span><strong data-now-verse></strong>
         </div>
       </div>
       <PreviewNotice status={entry.status} editHref={`/admin/#article/${entry.id}`} />{" "}
@@ -103,7 +120,7 @@ const numbered = !/^site/.test(String(entry.meta?.verse_numbering ?? ""));
 </ArchiveFrame>
 
 <!-- 이어 읽기 기록 + 지금 읽는 절 표시 (2026-11-21) -->
-<script is:inline define:vars={{ bookSlug, chapSlug: entry.slug, chapTitle: entry.title, chapHref: chapterHref(key, bookSlug, entry.slug) }}>
+<script is:inline define:vars={{ bookSlug, chapSlug: entry.slug, chapTitle: entry.title, chapHref: chapterHref(key, bookSlug, entry.slug), inVol: !!vol }}>
   (() => {
     try {
       localStorage.setItem("jb:book:" + bookSlug, JSON.stringify({ href: chapHref, title: chapTitle, slug: chapSlug }));
@@ -129,8 +146,11 @@ const numbered = !/^site/.test(String(entry.meta?.verse_numbering ?? ""));
         else break;
       }
       const name = cur ? (cur.querySelector(".vlabel")?.textContent || "").trim() : "";
-      now.classList.toggle("on", !!name);
-      if (name) label.textContent = name;
+      // 권 묶음 책은 절 이름이 없어도 '책 › 권 › 장' 줄을 보인다
+      now.classList.toggle("on", !!name || inVol);
+      label.textContent = name;
+      const sep = now.querySelector("[data-now-sep]");
+      if (sep) sep.hidden = !name;
     };
     let raf = 0;
     addEventListener("scroll", () => {

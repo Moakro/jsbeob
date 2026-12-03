@@ -13,6 +13,7 @@ import {
   scriptureHref,
 } from "../../../lib/content";
 import { articleRows, postRows } from "../../../lib/library-rows";
+import { volumeOf } from "../../../lib/library";
 import PostView from "../../../components/board/PostView.svelte";
 import PostPreload from "../../../components/board/PostPreload.astro";
 import AdminEditLink from "../../../components/content/AdminEditLink.astro";
@@ -173,6 +174,19 @@ const chapterCards = chapters.map((c, i) => {
 const groups = ["서문", "본문", "부록"]
   .map((g) => ({ g, items: chapterCards.filter((c) => c.group === g) }))
   .filter((x) => x.items.length);
+// 권 묶음 책(장 글 meta.권, 2026-12-03, jsbooks 천지개벽경 목차) — '권 N · ○○편(한자) 辛丑 1901' 제목 + 장 번호 버튼.
+// 권이 없는 장(서문·부록)은 제 자리에 제목 버튼으로. 권 없는 책은 아래 카드 차례 그대로.
+const volSections: { head: string; sub: string; items: { label: string; href: string; slug: string }[] }[] = [];
+if (chapters.some((c) => volumeOf(c.meta))) {
+  for (const c of chapterCards) {
+    const v = volumeOf(chapters[c.i].meta);
+    // 권 없는 장은 권들 앞이면 '서문', 뒤면 '부록'
+    const head = v ? v.title : volSections.length ? "부록" : "서문";
+    let sec = volSections[volSections.length - 1];
+    if (!sec || sec.head !== head) volSections.push((sec = { head, sub: v?.sub ?? "", items: [] }));
+    sec.items.push({ label: v ? String(v.chap ?? sec.items.length + 1) : chapters[c.i].title, href: c.href, slug: c.slug });
+  }
+}
 const firstHref = chapterCards[0]?.href ?? null;
 const pageTitle = entry?.title ?? post?.title ?? "";
 ---
@@ -211,7 +225,26 @@ const pageTitle = entry?.title ?? post?.title ?? "";
               entry.summary && <p class="summary">{entry.summary}</p>
             )}{" "}
             <Prose html={body_html} />{" "}
-            {isBook && (
+            {isBook && volSections.length > 0 && (
+              <nav class="contents vols" aria-label="차례">
+                {volSections.map((sec) => (
+                  <section>
+                    <h2>
+                      {sec.head}
+                      {sec.sub && <small>{sec.sub}</small>}
+                    </h2>
+                    <ol class="nums">
+                      {sec.items.map((it) => (
+                        <li>
+                          <a href={it.href} data-chap={it.slug}>{it.label}</a>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                ))}
+              </nav>
+            )}
+            {isBook && volSections.length === 0 && (
               <nav class="contents" aria-label="차례">
                 {groups.map((grp) => (
                   <section>
@@ -339,6 +372,44 @@ const pageTitle = entry?.title ?? post?.title ?? "";
   .cards .nm small {
     color: var(--color-muted);
     font-size: 0.85rem;
+  }
+  /* 권 묶음 차례: 권 제목 + 장 번호 버튼 (2026-12-03) */
+  .vols h2 small {
+    margin-left: 8px;
+    color: var(--color-muted);
+    font-size: 0.82rem;
+    font-weight: 400;
+  }
+  .nums {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .nums a {
+    min-width: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 6px 10px;
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .nums a:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+  .nums a.on {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: #fff;
   }
   .toc {
     list-style: none;
