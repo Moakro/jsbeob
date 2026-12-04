@@ -12,7 +12,7 @@ const COMMUNITY_TABS = [
 ];
 ---
 
-<nav class="cm-mtabs" role="tablist" aria-label="도생광장" style={`--cm-n:${COMMUNITY_TABS.length}`}>
+<nav class="cm-mtabs tabline" role="tablist" aria-label="도생광장" style={`--cm-n:${COMMUNITY_TABS.length}`}>
   {COMMUNITY_TABS.map((t) => (
     <a
       href={t.href}
@@ -40,35 +40,17 @@ const COMMUNITY_TABS = [
       grid-template-columns: repeat(var(--cm-n), 1fr);
       margin: -14px calc(-1 * var(--gutter)) 12px;
       background: var(--color-surface);
-      border-bottom: 1px solid var(--color-rule);
       transition: top 0.28s ease;
     }
     :global(body:has(.masthead.is-hidden)) .cm-mtabs {
       top: 0;
     }
+    /* 칸 배치·높이만 — 글자·켜진 탭 밑줄 모양은 공용 .tabline(global.css) */
     .cm-mtabs a {
-      position: relative;
       display: grid;
       place-items: center;
       height: 48px;
       font-size: 0.98rem;
-      font-weight: 600;
-      color: var(--color-muted);
-      text-decoration: none;
-      white-space: nowrap;
-    }
-    .cm-mtabs a[aria-selected="true"] {
-      color: var(--color-ink);
-      font-weight: 700;
-    }
-    .cm-mtabs a[aria-selected="true"]:after {
-      content: "";
-      position: absolute;
-      left: 14%;
-      right: 14%;
-      bottom: -1px;
-      height: 3px;
-      background: var(--color-ink);
     }
   }
 </style>
