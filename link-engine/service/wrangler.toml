@@ -1,0 +1,24 @@
+# 자료 연결 엔진(가칭) 서비스 Worker — 설계 docs/design/link-engine.md 2.4, 3.8, 8장 P2.
+# 지금은 로컬 개발용이다. 운영 Worker·D1 은 아직 없다(오너 승인 뒤 만든다 — PR 본문 '운영 반영 순서').
+#   로컬: (저장소 최상위에서)
+#     npx wrangler d1 migrations apply link-engine-db --local -c link-engine/service/wrangler.toml
+#     npx wrangler dev -c link-engine/service/wrangler.toml --port 8890
+# 이름(link-engine, link-engine-db)은 가칭(열린 질문 O1) — 정해지면 바꾼다.
+name = "link-engine"
+main = "src/index.ts"
+compatibility_date = "2026-04-01"
+workers_dev = false
+
+[[d1_databases]]
+binding = "LINK_DB"
+database_name = "link-engine-db"
+# 자리표시: 운영 D1 을 만들면(`npx wrangler d1 create link-engine-db`) 나온 id 로 바꾼다. 로컬 개발은 이 값 그대로 된다.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
+
+# 심야 실행(5.1, 02:00~04:40 KST 20분마다)은 P4 에서 켠다:
+# [triggers]
+# crons = ["*/20 17-19 * * *"]

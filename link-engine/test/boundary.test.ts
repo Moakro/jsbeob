@@ -12,7 +12,7 @@ const CODE = /\.(ts|mts|cts|js|mjs|cjs)$/;
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) return e.name === "node_modules" || e.name === "fixtures" ? [] : walk(p);
+    if (e.isDirectory()) return ["node_modules", "fixtures", ".wrangler"].includes(e.name) ? [] : walk(p);
     return CODE.test(e.name) ? [p] : [];
   });
 }
@@ -45,8 +45,9 @@ test("link-engine/ 은 jsbeob-api/·src/ 를 import 하지 않는다(밖으로 �
   assert.deepEqual(bad, []);
 });
 
-test("core 는 node: 모듈을 쓰지 않는다(Workers·Node 둘 다)", () => {
-  const core = files.filter((f) => f.startsWith(path.join(ROOT, "core") + path.sep));
+test("core·service Worker 코드는 node: 모듈을 쓰지 않는다(Workers·Node 둘 다)", () => {
+  const core = files.filter((f) => [path.join(ROOT, "core"), path.join(ROOT, "service", "src")].some((d) => f.startsWith(d + path.sep)));
+  assert.ok(core.some((f) => f.includes(`${path.sep}service${path.sep}`)), "service/src 도 검사");
   const bad = core.filter((f) => specifiers(fs.readFileSync(f, "utf8")).some((s) => s.startsWith("node:") || ["fs", "path", "url"].includes(s)));
   assert.deepEqual(bad.map((f) => path.relative(ROOT, f)), []);
 });

@@ -1,6 +1,6 @@
 # link-engine (가칭) — 자료 연결 엔진
 
-설계: [`docs/design/link-engine.md`](../docs/design/link-engine.md). 지금 있는 것은 **P1 core**(DB 없음)다.
+설계: [`docs/design/link-engine.md`](../docs/design/link-engine.md). 지금 있는 것은 **P1 core**(DB 없음)와 **P2 service**(엔진 Worker·엔진 D1·API v1 보내기/읽기/수동 실행)다.
 
 ```
 core/                순수 TypeScript(Workers·Node 둘 다), DB·화면 모름
@@ -13,10 +13,20 @@ core/                순수 TypeScript(Workers·Node 둘 다), DB·화면 모름
   resolvers/scripture.ts 번호 → 위치, 인용문·핵심어 대조, 같은 책 전체 최근접
   judge.ts           판정: 자동 / 대기(A1~A8) / 못 찾음(4.4·4.5, 오너 결정 1·3·4)
   runner.ts          한 출처 처리(analyzeSource), 편집 연결 검증(A7), 바뀐 점(planWrites, 5.4)
-  ports.ts           저장소 약속 — P2 엔진 서비스가 엔진 D1 로 구현
-  stores/memory.ts   ports 메모리 구현(시험·dry-run)
+  ports.ts           저장소 약속 — service 가 엔진 D1 로 구현
+  stores/memory.ts   ports 메모리 구현(시험·dry-run 비교 기준)
   fixtures/stage1/   1단계 인용 조사 89건 + 출처 글 14편 + 서재 책 5권 사본(2026-12-04 공개 API)
-test/                node:test 시험
+service/             엔진 서비스 Worker(P2) — jsbeob 과 별개 Worker·D1(2.4)
+  wrangler.toml      Worker `link-engine`(가칭), D1 `link-engine-db`(가칭, database_id 는 자리표시)
+  migrations/        0001_init.sql(3.8 스키마 다듬은 것), 0002_seed.sql(core SEED 에서 생성 — 손으로 고치지 않음)
+  src/index.ts       라우터(API v1)
+  src/auth.ts        API 키(SHA-256 해시)·권한·사용처 — tenant 는 키에서만
+  src/usage.ts       사용량(link_usage_daily, 한국 날짜)
+  src/store/d1.ts    ports 의 D1 구현(사용처 전용 → 공용 순, 다른 사용처 것은 안 보임)
+  src/api/           ingest.ts(보내기) · read.ts(읽기) · run.ts(수동 실행·dry-run)
+  src/seed.ts        시드 SQL 만들기(scripts/seed-sql.ts 가 0002_seed.sql 로 씀)
+  scripts/key.mjs    API 키 만들기(원문은 한 번만 보임, SQL 에는 해시만)
+test/                node:test 시험(service.test.ts 는 로컬 wrangler dev 를 직접 띄움)
 scripts/build-stage1-fixtures.mjs  fixtures 다시 만들기(입력 경로는 인자로)
 ```
 
@@ -24,13 +34,47 @@ scripts/build-stage1-fixtures.mjs  fixtures 다시 만들기(입력 경로는 �
 
 ```bash
 pnpm test:link            # = node --experimental-strip-types --test "link-engine/**/*.test.ts"
-npx tsc -p link-engine    # core 타입 검사
+LINK_SERVICE_TEST=0 pnpm test:link   # 서비스(wrangler dev) 시험 빼고 core 만
+npx tsc -p link-engine    # core·service 타입 검사
 ```
 
 - `node --test link-engine/`(폴더 인자)은 Node 가 모듈로 읽으려 해서 안 된다 — 위 glob 을 쓴다.
-- Node 22.18+/24 는 `.ts` 를 바로 돌린다(타입 지우기). 그래서 core 는 지울 수 있는 문법만 쓴다(`erasableSyntaxOnly`: enum·생성자 매개변수 속성 없음, import 에 `.ts` 확장자).
+- Node 22.18+/24 는 `.ts` 를 바로 돌린다(타입 지우기). 그래서 core·service 는 지울 수 있는 문법만 쓴다(`erasableSyntaxOnly`: enum·생성자 매개변수 속성 없음, import 에 `.ts` 확장자).
+- 서비스 시험(`test/service.test.ts`)은 빈 포트·빈 임시 D1(`service/.wrangler/test-state`, git 제외)로 `wrangler dev` 를 띄우고, 시험용 사용처 `p2test`·키를 그 D1 에만 넣은 뒤 끝나면 내리고 지운다. 다른 worktree 의 dev 서버와 겹치지 않는다.
+
+## 엔진 서비스 손으로 띄우기(로컬)
+
+```bash
+pnpm link:migrate:local                       # 로컬 엔진 D1(wrangler 로컬 상태, git 제외)에 스키마+시드
+node link-engine/service/scripts/key.mjs --tenant jsbeob --scopes ingest,read,admin,shared --label local --out ~/.cache/link-key.sql
+npx wrangler d1 execute link-engine-db -c link-engine/service/wrangler.toml --local --file ~/.cache/link-key.sql
+pnpm link:dev -- --port 8890
+curl -H "Authorization: Bearer <키>" http://localhost:8890/v1/whoami
+```
+
+## API v1 (P2 까지)
+
+모든 요청 `Authorization: Bearer <사용처 키>`(service binding 도 같음). `/v1/ping` 만 키 없이.
+
+| 요청 | 권한 | 하는 일 |
+|---|---|---|
+| `PUT /v1/sources/{key}` | ingest | `{title, url, visibility, updated_at, fragments:[{block, field, text, editor?}]}` — 글자 해시가 같으면 무시, 다르면 대기열 |
+| `DELETE /v1/sources/{key}` | ingest | 출처와 그 연결 삭제 |
+| `PUT /v1/works/{work}/editions/{ed}/chapters/{ref}` | ingest (+ 공용 작품이면 shared) | 서재 장 `{title, url, seq, blocks:[{id, kind, label, sents:[[anchor, text]]}]}` → 위치 색인, 이 장을 가리키는 출처를 재검사 대기열에 |
+| `PUT /v1/entities/{kind}/{id}` | ingest | 사용처 전용 장소·인물·용어 `{title, url, meta, aliases}` (P6 에서 씀) |
+| `POST /v1/links/editor` | ingest | 편집진 연결 한 출처 몫 통째로 바꾸기 `{src_key, links:[…]}` |
+| `GET /v1/sources/{key}/links` | read | 화면 그리기용(auto·approved·editor) |
+| `GET /v1/targets/{type}/{id}/backlinks` | read | 대상(장 글·장소·글)을 가리키는 출처. `?private=1` 비공개 포함 |
+| `GET /v1/loci/{locus}/backlinks` | read | 구절을 인용한 자료(범위 포함). `?shared=1` 다른 사용처가 허락한 public 연결도 |
+| `GET /v1/chapters/{work}/{ref}/annotations` | read | 장의 문장별 `cited_by`·`text_hash` (`marks` 는 P6) |
+| `POST /v1/resolve` | read | 저장 없이 글자 → 언급·후보 |
+| `GET /v1/usage?month=YYYY-MM` · `GET /v1/whoami` | read · (키만) | 사용량 · 키의 사용처·권한 |
+| `POST /v1/run[?dry=1]` | admin | `{keys?}` / `{all:true, limit, offset}` / (없으면 대기열) 을 core 로 돌림. dry 는 쓰지 않음. cron·예산·잠금은 P4 |
+
+권한: `ingest`·`read`·`review`(P5)·`export`(P7)·`admin` + `shared`(공용 서재 쓰기 — 오너가 정한 사용처 키에만).
 
 ## 경계(2.9)
 
 - `link-engine/` 은 `jsbeob-api/`·`src/` 를 import 하지 않는다(시험 `boundary.test.ts`).
-- core 는 `node:` 모듈을 쓰지 않는다(Workers 에서도 돈다). fs 는 시험·스크립트에서만.
+- core 는 `node:` 모듈을 쓰지 않는다(Workers 에서도 돈다). fs 는 시험·스크립트에서만. service 도 Workers 코드만(`node:` 는 scripts/ 뿐).
+- 엔진 데이터는 엔진 전용 D1 에만. jsbeob D1·코드는 P2 에서 건드리지 않는다(P3 에서 API 로 연결).

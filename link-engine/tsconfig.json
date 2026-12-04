@@ -1,5 +1,5 @@
 {
-  // link-engine core 타입 검사: npx tsc -p link-engine
+  // link-engine core·service 타입 검사: npx tsc -p link-engine
   // 시험(test/)·스크립트는 node 로 바로 돌리므로(타입 지우기) 검사에서 뺀다.
   "compilerOptions": {
     "target": "ES2022",
@@ -15,5 +15,5 @@
     "isolatedModules": true,
     "skipLibCheck": true
   },
-  "include": ["core/**/*.ts"]
+  "include": ["core/**/*.ts", "service/src/**/*.ts"]
 }
