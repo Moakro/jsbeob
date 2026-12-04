@@ -1035,9 +1035,13 @@
           {#if resultsOpen}
             <div class="km-results" role="region" aria-label="지도 검색 결과">
               <section>
-                <!-- 목록 머리 오른쪽 끝에 검색폼과 같은 초기화 × — 높이·여백은 그대로(겹쳐 놓음) (2026-12-04 오너) -->
-                <div class="km-r-head">
+                <!-- 목록 머리 오른쪽 끝에 검색폼과 같은 동작의 초기화 × — 높이·여백은 그대로(겹쳐 놓음) (2026-12-04 오너) -->
+                <!-- 결과가 없으면 안내 줄도 머리 영역에 넣어 × 를 그 세로 가운데에 (2026-12-04 오너) -->
+                <div class="km-r-head" class:has-note={!siteHits.length}>
                   <h3>사이트 장소</h3>
+                  {#if !siteHits.length}
+                    <p class="km-r-empty">사이트에 등록된 장소가 없습니다.</p>
+                  {/if}
                   <button type="button" class="km-s-clear" aria-label="검색어 지우기" onclick={clearSearch}>
                     <svg viewBox="0 -960 960 960" aria-hidden="true"><path d={ICON.close}></path></svg>
                   </button>
@@ -1068,8 +1072,6 @@
                       </li>
                     {/each}
                   </ul>
-                {:else}
-                  <p class="km-r-empty">"{searched}"에 맞는 사이트 장소가 없습니다.</p>
                 {/if}
               </section>
               <section>
@@ -1416,7 +1418,8 @@
     box-shadow: 0 18px 40px #0006;
     overscroll-behavior: contain;
   }
-  /* h3 여백은 h3 밖으로 접혀 나가므로 이 상자 = h3 글줄. × 는 그 세로 가운데에 겹쳐 둬 줄 높이를 바꾸지 않는다 */
+  /* 첫·끝 글의 여백은 이 상자 밖으로 접혀 나가므로 이 상자 = 글줄(h3, 결과 없으면 안내 줄까지).
+     × 는 겹쳐 둬 머리 높이·여백을 바꾸지 않는다 */
   .km-r-head {
     position: relative;
   }
@@ -1424,9 +1427,25 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    /* × 글자 오른쪽 끝을 목록 글(14px 안쪽)에 맞춤 — 버튼 28px 안의 18px 아이콘이라 5px 덜 들임 */
-    right: 9px;
+    /* 목록 머리 × 는 검색폼 × 보다 크게: 버튼 36px·아이콘 24px (2026-12-04 오너) */
+    width: 36px;
+    height: 36px;
+    /* 아이콘 오른쪽 끝을 목록 글(14px 안쪽)에 맞춤 — 버튼 36px 안의 24px 아이콘이라 6px 덜 들임 */
+    right: 8px;
     margin: auto 0;
+  }
+  .km-r-head .km-s-clear svg {
+    width: 24px;
+    height: 24px;
+  }
+  /* 결과 없음: 머리 영역 = 목록 위 테두리 ~ 구분선 전체(위 = 목록 안쪽 6 + h3 위 6, 아래 = 안내 줄 아래 8) */
+  .km-r-head.has-note .km-s-clear {
+    top: -12px;
+    bottom: -8px;
+  }
+  /* 긴 검색어여도 안내 글이 × 밑으로 들어가지 않게(짧은 글은 위치 그대로) */
+  .km-r-head.has-note .km-r-empty {
+    margin-right: 48px;
   }
   .km-results section + section {
     border-top: 1px solid rgba(255, 255, 255, 0.1);
