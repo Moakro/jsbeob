@@ -1,6 +1,6 @@
-# link-engine (가칭) — 자료 연결 엔진
+# link-engine — 모악아카이브 (자동화 아카이브 엔진)
 
-설계: [`docs/design/link-engine.md`](../docs/design/link-engine.md). 지금 있는 것은 **P1 core**(DB 없음)와 **P2 service**(엔진 Worker·엔진 D1·API v1 보내기/읽기/수동 실행)다.
+설계: [`docs/design/link-engine.md`](../docs/design/link-engine.md). 서비스 이름은 **모악아카이브**(2026-12-04 확정)이고, 폴더·Worker·D1·바인딩 이름(`link-engine` 등)은 내부 식별자라 그대로 둔다. 지금 있는 것은 **P1 core**(DB 없음)와 **P2 service**(엔진 Worker·엔진 D1·API v1 보내기/읽기/수동 실행)다.
 
 ```
 core/                순수 TypeScript(Workers·Node 둘 다), DB·화면 모름
@@ -17,7 +17,7 @@ core/                순수 TypeScript(Workers·Node 둘 다), DB·화면 모름
   stores/memory.ts   ports 메모리 구현(시험·dry-run 비교 기준)
   fixtures/stage1/   1단계 인용 조사 89건 + 출처 글 14편 + 서재 책 5권 사본(2026-12-04 공개 API)
 service/             엔진 서비스 Worker(P2) — jsbeob 과 별개 Worker·D1(2.4)
-  wrangler.toml      Worker `link-engine`(가칭), D1 `link-engine-db`(가칭, database_id 는 자리표시)
+  wrangler.toml      Worker `link-engine`, D1 `link-engine-db`(database_id 는 자리표시)
   migrations/        0001_init.sql(3.8 스키마 다듬은 것), 0002_seed.sql(core SEED 에서 생성 — 손으로 고치지 않음)
   src/index.ts       라우터(API v1)
   src/auth.ts        API 키(SHA-256 해시)·권한·사용처 — tenant 는 키에서만

@@ -1,4 +1,4 @@
--- 자료 연결 엔진(가칭) 엔진 D1 `link-engine-db` 스키마 (P2, 2026-12-04)
+-- 모악아카이브 엔진 D1 `link-engine-db` 스키마 (P2, 2026-12-04)
 -- 설계 docs/design/link-engine.md 3.8 초안을 다듬은 것. jsbeob D1 에는 만들지 않는다(2.9).
 -- 사용처 전용 표는 모두 맨 앞 칸이 tenant 이고 기본키·색인의 앞자리다. 공용 자료는 tenant='shared'.
 -- 사용처의 글·사용자 id 는 남의 DB 것이라 외래키를 걸지 않는다.

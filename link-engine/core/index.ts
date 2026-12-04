@@ -1,4 +1,4 @@
-// 자료 연결 엔진(가칭) core — 순수 TypeScript(Workers·Node 둘 다), DB 없음.
+// 모악아카이브(자동화 아카이브 엔진) core — 순수 TypeScript(Workers·Node 둘 다), DB 없음.
 // 설계: docs/design/link-engine.md. 이 폴더(link-engine/)는 jsbeob-api/·src/ 를 import 하지 않는다(2.9).
 
 export * from "./types.ts";
