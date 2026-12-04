@@ -19,6 +19,7 @@
   import RefPicker from "./RefPicker.svelte";
   import PointPicker from "./PointPicker.svelte";
   import MediaLibrary from "./MediaLibrary.svelte";
+  import { focusInput } from "../lib/touch";
 
   let {
     blocks = $bindable([]),
@@ -181,7 +182,8 @@
     const b = emptyBlock(type);
     blocks = [...blocks.slice(0, at), b, ...blocks.slice(at)];
     queueMicrotask(() => {
-      document.querySelector<HTMLElement>(`[data-bk="${b._k}"] input, [data-bk="${b._k}"] textarea`)?.focus();
+      // 휴대폰은 자판을 띄우지 않는다 — 새 블록 칸을 직접 눌러 입력
+      focusInput(document.querySelector<HTMLElement>(`[data-bk="${b._k}"] input, [data-bk="${b._k}"] textarea`));
     });
   }
 

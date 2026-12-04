@@ -8,6 +8,7 @@
   import { hasKakaoKey } from "../lib/kakao-maps";
   import { iconPath } from "../lib/map-categories";
   import PointLocationPicker from "./PointLocationPicker.svelte";
+  import { focusInput } from "../lib/touch";
 
   interface Pt {
     id: string;
@@ -54,7 +55,7 @@
   const STATUS: Record<string, string> = { draft: "작성 중", hidden: "숨김" };
 
   onMount(() => {
-    input?.focus();
+    focusInput(input); // 휴대폰은 자판을 띄우지 않는다
     (async () => {
       try {
         if (mode === "admin")

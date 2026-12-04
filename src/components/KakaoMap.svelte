@@ -17,7 +17,8 @@
    * 키 미설정/로드 실패 시 throw 하지 않고 안내 박스를 렌더한다.
    */
   // 복원(2026-11-01): 9월 버전을 배포본 클라이언트(_astro/KakaoMap.*.js) 기준으로 갱신.
-  import { flushSync, onMount } from "svelte";
+  import { onMount } from "svelte";
+  import { blurOnTouch } from "../lib/touch";
   import { loadKakaoMaps } from "../lib/kakao-maps";
   import { iconPath, DOC_MARKER, BRAND_COLOR, MARKER_DEFAULT } from "../lib/map-categories";
 
@@ -518,12 +519,8 @@
     if (!v) closeResults();
     window.dispatchEvent(new CustomEvent("jb:map-search-state", { detail: { open: v } }));
   }
-  function onMSearchToggle() {
-    if (mSearchOpen) return setMSearch(false);
-    setMSearch(true);
-    flushSync(); // 숨김이 풀린 뒤 바로 커서 — 누른 동작 안에서 focus 해야 휴대폰 자판이 뜬다
-    searchInput?.focus();
-  }
+  // 열 때 입력칸에 커서를 두지 않는다 — 휴대폰 자판은 사용자가 입력칸을 직접 누를 때만 (2026-12-04 오너)
+  const onMSearchToggle = () => setMSearch(!mSearchOpen);
   let hitOverlay: any = null;
   const fold = (s: string) => s.replace(/\s+/g, "").toLowerCase();
   /** 카카오 검색 결과 색 — 법종교 장소는 대표색 */
@@ -535,6 +532,7 @@
     e?.preventDefault();
     const q = query.trim();
     if (!q) return;
+    blurOnTouch(searchInput); // 검색하면 휴대폰 자판을 내린다
     searched = q;
     resultsOpen = true;
     const f = fold(q);
@@ -594,6 +592,7 @@
   }
 
   function pickSiteHit(p: DisplayPlace) {
+    blurOnTouch(searchInput);
     setMSearch(false);
     if (mode === "input") {
       closeResults();
@@ -614,6 +613,7 @@
   }
 
   function pickMapHit(h: { name: string; lat: number; lng: number }) {
+    blurOnTouch(searchInput);
     closeResults();
     setMSearch(false);
     if (!map || !kakaoNs) return;

@@ -1,6 +1,7 @@
 // 사이트 공용 확인 대화상자(<dialog>) — window.confirm 대신 쓴다.
 // 복원(2026-11-01): 배포본 _astro/confirm.*.js 기준(export 이름이 원본 그대로 남아 있음).
 
+import { focusInput } from "./touch";
 let seq = 0;
 
 export interface ConfirmOptions {
@@ -68,7 +69,8 @@ export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
     });
     dialog.addEventListener("close", () => {
       dialog.remove();
-      if (prevFocus?.isConnected) prevFocus.focus({ preventScroll: true });
+      // 휴대폰에서는 글 입력칸으로 focus 를 되돌리지 않는다(자판이 다시 뜸)
+      if (prevFocus?.isConnected) focusInput(prevFocus, { preventScroll: true });
       resolve(result);
     });
     dialog.showModal();

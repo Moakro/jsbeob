@@ -5,6 +5,7 @@
   // 복원(2026-11-01): 배포본 _astro/BlockEditor.*.js 에 함께 묶인 컴포넌트. 파일 이름은 추정.
   import { onMount } from "svelte";
   import { searchContent } from "../lib/blocks";
+  import { focusInput } from "../lib/touch";
 
   let {
     placeholder = "자료 제목으로 찾기 (예: 영대, 연혁)",
@@ -34,7 +35,7 @@
   }
 
   onMount(() => {
-    input?.focus();
+    focusInput(input); // 휴대폰은 자판을 띄우지 않는다
     find();
   });
 

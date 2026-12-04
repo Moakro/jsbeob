@@ -7,6 +7,7 @@
   import { onMount, tick } from "svelte";
   import { confirmDialog } from "../lib/confirm";
   import HdrSearchButton from "./HdrSearchButton.svelte";
+  import { blurOnTouch, focusInput } from "../lib/touch";
 
   interface Sub {
     url: string;
@@ -90,6 +91,7 @@
 
   function submit(e: Event) {
     e.preventDefault();
+    blurOnTouch(input); // 검색하면 휴대폰 자판을 내린다
     run();
   }
 
@@ -156,7 +158,7 @@
     open = true;
     loadPagefind();
     await tick();
-    input?.focus();
+    focusInput(input); // 휴대폰은 자판을 띄우지 않는다
   }
 
   function close(focus = true) {
@@ -191,7 +193,7 @@
       if (e.key !== "Escape" || !open || document.querySelector("dialog[open]")) return;
       if (isHeader) return close();
       open = false;
-      input?.focus();
+      focusInput(input);
     };
     const onSync = (e: Event) => {
       if ((e as CustomEvent).detail !== instanceId) restore();
