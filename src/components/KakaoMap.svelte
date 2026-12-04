@@ -1372,8 +1372,6 @@
     border-radius: var(--radius-md);
     box-shadow: 0 18px 40px #0006;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
   }
   .km-results section + section {
     border-top: 1px solid rgba(255, 255, 255, 0.1);

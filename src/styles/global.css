@@ -37,13 +37,15 @@
 *:after {
   box-sizing: border-box;
 }
-html {
-  scroll-behavior: smooth;
+/* 사이트 전체 스크롤바 숨김(페이지·서랍·시트·모달·가로 목록 모두) — 스크롤 동작은 그대로, 폭도 차지하지 않음 (2026-12-04) */
+* {
   scrollbar-width: none;
 }
-html::-webkit-scrollbar {
-  width: 0;
-  height: 0;
+*::-webkit-scrollbar {
+  display: none;
+}
+html {
+  scroll-behavior: smooth;
 }
 body {
   margin: 0;
