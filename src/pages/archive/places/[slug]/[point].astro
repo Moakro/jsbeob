@@ -4,7 +4,7 @@
 // 가운데 본문만 그 장소 페이지(단독 페이지와 같은 컴포넌트)로 바뀐다.
 // 장소 페이지 = 테마 안 덮어쓰기(tag_links.ref_kind/ref_id) > 지도 장소에 연결된 장소 자료 — 서랍 테마와 같은 계산(API theme-points).
 import { getArticle, getPlace, listBranches, listLibraryCategories } from "../../../../lib/content";
-import { findTheme, themeFrame } from "../../../../lib/theme-place";
+import { findTheme, themeFrame, themeTitle } from "../../../../lib/theme-place";
 import PostView from "../../../../components/board/PostView.svelte";
 import PostPreload from "../../../../components/board/PostPreload.astro";
 import ThemeRows from "../../../../components/content/ThemeRows.svelte";
@@ -43,7 +43,7 @@ const description = (place ?? about)?.summary ?? void 0;
 ---
 
 <ArchiveFrame
-  title={`${point.name} — ${theme.post.title}`}
+  title={`${point.name} — ${themeTitle(theme)}`}
   description={description}
   current="places"
   categories={categories}

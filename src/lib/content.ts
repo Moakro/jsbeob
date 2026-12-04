@@ -232,19 +232,21 @@ export const getLibraryPostMeta = async (request: Request, id: string) =>
   (await contentGet(`/api/library/posts/${encodeURIComponent(id)}/meta`, request, { viewer: true }))?.post ?? null;
 
 /** 테마 소개 글의 장소 목록(지도 테마 순서, 번호 = 마커 번호) — 테마 소개 글이 아니면 [] (2026-12-02) */
+/** 지도 테마의 장소 목록 — 테마 = 태그 slug(소개 글이 없어도), 테마 순서·테마 안 이름·페이지 (2026-12-04 일반화) */
 export const getThemePoints = async (
   request: Request,
-  postId: string,
+  tagSlug: string,
 ): Promise<{ id: string; name: string; color: string; icon: string; href: string | null }[]> =>
-  (await contentGet(`/api/content/theme-points?post=${encodeURIComponent(postId)}`, request).catch(() => null))?.points ?? [];
+  (await contentGet(`/api/content/theme-points?tag=${encodeURIComponent(tagSlug)}`, request).catch(() => null))?.points ?? [];
 
-/** 지도 테마 목록 — 소개 글이 지정된 지도 표시 태그마다 하나, key = 태그 slug, href = /archive/places/<key>/ (2026-12-02) */
+/** 지도 테마 목록 — 지도 표시 태그(공개 장소가 있는 것)마다 하나, key = 태그 slug, href = /archive/places/<key>/ (2026-12-02).
+ *  post = 소개 글(없으면 null — 2026-12-04 일반화: 소개 글이 없는 테마도 같은 틀, 소개 본문만 없다) */
 export type Theme = {
   key: string;
   name: string;
   color: string;
   icon: string;
-  post: { id: string; board: string; title: string };
+  post: { id: string; board: string; title: string } | null;
   updated_at: string | null;
   href: string;
 };

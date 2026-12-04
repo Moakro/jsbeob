@@ -1,5 +1,6 @@
 // 지도 테마 틀 (2026-12-02) — 자료실 '장소' 탭 아래. 소개 글(tags.theme_post_id)과 그 테마 장소 화면들이
-// 같은 틀(자료실 탭 줄 '장소' 켜짐·옆 목록·모바일 목록 시트)에서 가운데 본문만 바뀐다. 소개 글이 지정된 모든 테마에 같은 규칙.
+// 같은 틀(자료실 탭 줄 '장소' 켜짐·옆 목록·모바일 목록 시트)에서 가운데 본문만 바뀐다. 모든 지도 테마에 같은 규칙 —
+// 소개 글이 없는 테마는 소개 화면에 본문이 없을 뿐(제목 = 테마 칩, 번호 목록) 틀은 같다 (2026-12-04 일반화).
 //   소개      /archive/places/<테마 키>/            (테마 키 = 태그 slug)
 //   장소 화면 /archive/places/<테마 키>/<지도 장소 id>/
 // 보통 링크 이동이라 공유·새로 고침·뒤로 가기가 그대로 된다.
@@ -39,6 +40,9 @@ export const themePointHref = (theme: Theme, pointId: string) => `${theme.href}$
 export const findTheme = async (request: Request, key: string) =>
   (await listThemes(request)).find((t) => t.key === key) ?? null;
 
+/** 테마 소개 화면 제목 — 소개 글 제목, 소개 글이 없으면 테마 이름 */
+export const themeTitle = (theme: Theme) => theme.post?.title ?? theme.name;
+
 type Nav = { href: string; label: string } | null;
 
 /** 테마 화면 제목 앞 지도 테마 칩(ThemeChip) — 이름·색 = 지도 테마, 누르면 테마 소개 화면 (2026-12-02) */
@@ -52,19 +56,19 @@ export const themeChipOf = (theme: Theme) => ({ label: theme.name, color: theme.
  * pointId 가 없으면 소개 화면. 장소 줄 링크는 테마 안 장소 화면으로(그릴 수 없는 종류는 단독 페이지 그대로).
  */
 export async function themeFrame(request: Request, theme: Theme, pointId: string | null = null) {
-  const raw: ThemePoint[] = await getThemePoints(request, theme.post.id);
+  const raw: ThemePoint[] = await getThemePoints(request, theme.key);
   const points = raw.map((p) => {
     const page = themePageOf(p.href);
     return { ...p, page, href: page ? themePointHref(theme, p.id) : p.href };
   });
   const seq = [
-    { key: theme.post.id, title: theme.post.title, href: theme.href, on: !pointId },
+    { key: `theme:${theme.key}`, title: themeTitle(theme), href: theme.href, on: !pointId },
     ...points.filter((p) => p.href).map((p) => ({ key: `point:${p.id}`, title: p.name, href: p.href!, on: p.id === pointId })),
   ];
   const at = seq.findIndex((s) => s.on);
   const prev: Nav = at > 0 ? { href: seq[at - 1].href, label: seq[at - 1].title } : null;
   const next: Nav = at >= 0 && at < seq.length - 1 ? { href: seq[at + 1].href, label: seq[at + 1].title } : null;
   const point = pointId ? (points.find((p) => p.id === pointId) ?? null) : null;
-  const head = { title: theme.post.title, href: theme.href, on: !pointId, theme: { label: theme.name, color: theme.color } };
+  const head = { title: themeTitle(theme), href: theme.href, on: !pointId, theme: { label: theme.name, color: theme.color } };
   return { prev, next, points, point, head, chip: themeChipOf(theme) };
 }
