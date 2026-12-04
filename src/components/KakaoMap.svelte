@@ -17,7 +17,7 @@
    * 키 미설정/로드 실패 시 throw 하지 않고 안내 박스를 렌더한다.
    */
   // 복원(2026-11-01): 9월 버전을 배포본 클라이언트(_astro/KakaoMap.*.js) 기준으로 갱신.
-  import { onMount } from "svelte";
+  import { flushSync, onMount } from "svelte";
   import { loadKakaoMaps } from "../lib/kakao-maps";
   import { iconPath, DOC_MARKER, BRAND_COLOR, MARKER_DEFAULT } from "../lib/map-categories";
 
@@ -66,6 +66,7 @@
     initialPoint = "",
     searchPlaceholder = "",
     searchPlaces = [],
+    mobileSearchToggle = false,
     aiButton = false,
     homeLabel = "",
     pickColor = "",
@@ -93,6 +94,8 @@
     initialPoint?: string;
     searchPlaceholder?: string;
     searchPlaces?: DisplayPlace[];
+    /** 휴대폰(≤760px)에서 검색폼을 숨겨 두고 헤더 검색 아이콘(MapSearchToggle)으로 연다 (지도 페이지, 2026-12-04) */
+    mobileSearchToggle?: boolean;
     aiButton?: boolean;
     homeLabel?: string;
     /** input 모드 마커 색 */
@@ -506,6 +509,21 @@
   let mapStatus = $state<"idle" | "loading" | "done" | "error">("idle");
   let searchSeq = 0;
   let searchBox = $state<HTMLElement | null>(null);
+  let searchInput = $state<HTMLInputElement | null>(null);
+  /** 휴대폰 검색폼 열림(mobileSearchToggle) — 헤더 아이콘으로 열고, 아이콘 다시 누르기·검색폼 밖 누르기·결과 고르기·Esc 로 닫는다 */
+  let mSearchOpen = $state(false);
+  function setMSearch(v: boolean) {
+    if (!mobileSearchToggle || mSearchOpen === v) return;
+    mSearchOpen = v;
+    if (!v) closeResults();
+    window.dispatchEvent(new CustomEvent("jb:map-search-state", { detail: { open: v } }));
+  }
+  function onMSearchToggle() {
+    if (mSearchOpen) return setMSearch(false);
+    setMSearch(true);
+    flushSync(); // 숨김이 풀린 뒤 바로 커서 — 누른 동작 안에서 focus 해야 휴대폰 자판이 뜬다
+    searchInput?.focus();
+  }
   let hitOverlay: any = null;
   const fold = (s: string) => s.replace(/\s+/g, "").toLowerCase();
   /** 카카오 검색 결과 색 — 법종교 장소는 대표색 */
@@ -576,6 +594,7 @@
   }
 
   function pickSiteHit(p: DisplayPlace) {
+    setMSearch(false);
     if (mode === "input") {
       closeResults();
       if (!p.coord) return flash(`${p.name} — 아직 위치가 없는 장소입니다.`);
@@ -596,6 +615,7 @@
 
   function pickMapHit(h: { name: string; lat: number; lng: number }) {
     closeResults();
+    setMSearch(false);
     if (!map || !kakaoNs) return;
     if (mode === "input") {
       pickAt?.(h.lat, h.lng);
@@ -655,18 +675,25 @@
   }
 
   function onDocClick(e: MouseEvent) {
-    if (resultsOpen && searchBox && !searchBox.contains(e.target as Node)) closeResults();
+    const t = e.target as Element;
+    if (!searchBox || searchBox.contains(t)) return;
+    if (resultsOpen) closeResults();
+    if (mSearchOpen && !t.closest?.("[data-map-search-toggle]")) setMSearch(false);
   }
   function onDocKey(e: KeyboardEvent) {
-    if (e.key === "Escape" && resultsOpen && !document.querySelector("dialog[open]")) closeResults();
+    if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    if (resultsOpen) closeResults();
+    setMSearch(false);
   }
   $effect(() => {
     if (!searchPlaceholder) return;
     document.addEventListener("click", onDocClick);
     document.addEventListener("keydown", onDocKey);
+    if (mobileSearchToggle) window.addEventListener("jb:map-search-toggle", onMSearchToggle);
     return () => {
       document.removeEventListener("click", onDocClick);
       document.removeEventListener("keydown", onDocKey);
+      window.removeEventListener("jb:map-search-toggle", onMSearchToggle);
     };
   });
 
@@ -764,6 +791,8 @@
         });
         kakao.maps.event.addListener(map, "zoom_start", stopPan);
         kakao.maps.event.addListener(map, "zoom_changed", repaint);
+        // 휴대폰 검색폼은 지도 빈 곳을 누르면 닫는다(지도 누르기는 문서 click 으로 오지 않을 수 있다)
+        if (mobileSearchToggle) kakao.maps.event.addListener(map, "click", () => setMSearch(false));
         if (mapType !== "roadmap")
           setType(
             Math.max(
@@ -953,7 +982,11 @@
     </div>
   </div>
 {:else}
-  <div class="kmap" class:has-search={!!searchPlaceholder} class:is-display={mode === "display"} style={`height:${height};--km-top:${controlsTop}`}>
+  <div
+    class="kmap"
+    class:has-search={!!searchPlaceholder}
+    class:m-search-hidden={mobileSearchToggle && !mSearchOpen}
+    class:is-display={mode === "display"} style={`height:${height};--km-top:${controlsTop}`}>
     <div class="map-container" bind:this={container}></div>
     {#if onClose}
       <button type="button" class="km-close" aria-label="지도 닫기" title="닫기" onclick={onClose}>
@@ -969,6 +1002,7 @@
             >
             <input
               type="search"
+              bind:this={searchInput}
               bind:value={query}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
@@ -1181,6 +1215,14 @@
     .kmap.has-search .km-chips {
       top: calc(var(--km-top, 12px) + 56px);
     }
+    /* 휴대폰 검색폼을 숨긴 동안(헤더 검색 아이콘으로 연다)은 그 자리를 비워 두지 않는다 (2026-12-04) */
+    .kmap.m-search-hidden .km-search {
+      display: none;
+    }
+    .kmap.has-search.m-search-hidden .km-top,
+    .kmap.has-search.m-search-hidden .km-chips {
+      top: var(--km-top, 12px);
+    }
   }
   .km-search {
     position: absolute;
@@ -1280,6 +1322,8 @@
   .km-s-clear {
     width: 28px;
     height: 28px;
+    /* 오른쪽 검색 버튼과의 간격 2배 — 지금 보이는 간격(× 글자 끝~버튼 원 약 9px)만큼 더 띄움 (2026-12-04 오너) */
+    margin-right: 9px;
     background: transparent;
     color: #fff9;
   }

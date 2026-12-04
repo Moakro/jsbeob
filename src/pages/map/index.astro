@@ -44,6 +44,7 @@ const initialPoint = onMap.some((p) => p.id === wantPoint) ? wantPoint : "";
   overlayHeader
   overlayKeepTools={!hasKey}
   hideFooter
+  mapSearch={hasKey}
 >
   <h1 class="sr-only">성지 지도</h1>
   <section class="map-full" data-hero data-drawer-sheet>
@@ -67,6 +68,7 @@ const initialPoint = onMap.some((p) => p.id === wantPoint) ? wantPoint : "";
         initialPoint={initialPoint}
         homeLabel={MAP_HOME.label}
         searchPlaceholder="지도 검색"
+        mobileSearchToggle
         searchPlaces={searchPlaces}
         aiButton={SHOW_AI_CHAT}
       />
