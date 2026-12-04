@@ -1035,7 +1035,13 @@
           {#if resultsOpen}
             <div class="km-results" role="region" aria-label="지도 검색 결과">
               <section>
-                <h3>사이트 장소</h3>
+                <!-- 목록 머리 오른쪽 끝에 검색폼과 같은 초기화 × — 높이·여백은 그대로(겹쳐 놓음) (2026-12-04 오너) -->
+                <div class="km-r-head">
+                  <h3>사이트 장소</h3>
+                  <button type="button" class="km-s-clear" aria-label="검색어 지우기" onclick={clearSearch}>
+                    <svg viewBox="0 -960 960 960" aria-hidden="true"><path d={ICON.close}></path></svg>
+                  </button>
+                </div>
                 {#if siteHits.length}
                   <ul>
                     {#each siteHits as p (p.slug)}
@@ -1409,6 +1415,18 @@
     border-radius: var(--radius-md);
     box-shadow: 0 18px 40px #0006;
     overscroll-behavior: contain;
+  }
+  /* h3 여백은 h3 밖으로 접혀 나가므로 이 상자 = h3 글줄. × 는 그 세로 가운데에 겹쳐 둬 줄 높이를 바꾸지 않는다 */
+  .km-r-head {
+    position: relative;
+  }
+  .km-r-head .km-s-clear {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    /* × 글자 오른쪽 끝을 목록 글(14px 안쪽)에 맞춤 — 버튼 28px 안의 18px 아이콘이라 5px 덜 들임 */
+    right: 9px;
+    margin: auto 0;
   }
   .km-results section + section {
     border-top: 1px solid rgba(255, 255, 255, 0.1);
