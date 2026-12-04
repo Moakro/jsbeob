@@ -7,6 +7,7 @@ import LegacySide from "../../../components/legacy/LegacySide.astro";
 import LegacySubTitle from "../../../components/legacy/LegacySubTitle.astro";
 import SubTabs from "../../../components/content/SubTabs.astro";
 import DocPager from "../../../components/content/DocPager.astro";
+import { pageListModel } from "../../../lib/page-list";
 import {
   getLegacy,
   legacyCategories,
@@ -158,11 +159,23 @@ const plain = post.body_html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(
   </article>
   <LegacySide groups={groups} board={post.board} category={ctx} drawer={false} />
   </div>
-  <div hidden data-page-list data-list-label={`${listName} 목록`} data-list-pos={listPos}>
-    {list.items.map((r) => (
-      <a href={legacyHref(r.board, r.cid, ctx || null)} class:list={[{ on: r.board === post.board && r.cid === post.cid }]} data-title={r.title} data-sub={md(r.created_at)}></a>
-    ))}
-  </div>
+  <!-- 좁은 화면 목록 시트(RefDrawer)용 목록 모델 — 옆 목록과 같은 PageList 로 그린다(page-list.ts, 2026-12-04) -->
+  <div
+    hidden
+    data-page-list
+    data-page-model={JSON.stringify(
+      pageListModel({
+        label: `${listName} 목록`,
+        pos: listPos,
+        items: list.items.map((r) => ({
+          title: r.title,
+          sub: md(r.created_at),
+          href: legacyHref(r.board, r.cid, ctx || null),
+          on: r.board === post.board && r.cid === post.cid,
+        })),
+      }),
+    )}
+  ></div>
   <DocPager prev={prev} next={next} />
 </Base>
 

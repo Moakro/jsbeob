@@ -38,3 +38,91 @@ export function pagePosition<T extends { on?: boolean; group?: string | null }>(
   const same = list.filter((p) => (p.group ?? "") === g);
   return `${g ? `${g} ` : ""}${same.indexOf(cur) + 1}/${same.length}`;
 }
+
+// ── 페이지 목록 모델 하나 (2026-12-04, 부품 통합 PR-2) ──
+// PC 옆 목록(SideList)과 모바일 목록 시트(RefDrawer)가 같은 모델을 같은 부품(PageList.svelte)으로 그린다.
+// SideList 가 이 모델을 data-page-model(JSON)로 남기고, RefDrawer 는 HTML 을 다시 읽지 않고 이 JSON 을 쓴다.
+
+/** 목록 한 줄(그리기용) — draft 는 배지 글자(없으면 ""), sep 은 첫 줄이 아닐 때만 */
+export interface PageModelItem {
+  title: string;
+  href: string;
+  on: boolean;
+  hanja: string;
+  sub: string;
+  group: string;
+  groupSub: string;
+  fold: boolean;
+  draft: string;
+  sep: boolean;
+  marker: { color: string; icon: string } | null;
+  theme: { label: string; color: string } | null;
+}
+export interface PageModelTheme {
+  current: string | null;
+  head: { title: string; href?: string | null; on?: boolean; theme: { label: string; color: string } } | null;
+  points: { id: string; name: string; color: string; icon: string; href: string | null }[];
+}
+export interface PageListModel {
+  /** 목록 이름 — '전각 목록', '화은당실기 차례' */
+  label: string;
+  /** 맨 위 머리 줄 — 책 차례의 책 이름·한자·책 메인 링크 */
+  head: { title: string; hanja: string; href: string } | null;
+  items: PageModelItem[];
+  /** 지도 테마 안 화면 — 줄 대신 테마 목록(ThemeRows). items 는 위치 계산용으로 같은 순서 */
+  theme: PageModelTheme | null;
+  /** 목록이 한 쪽만 싣는 경우(보관함 글) 전체 위치 '12/340' */
+  pos: string;
+}
+
+type ThemeHead = PageModelTheme["head"];
+type ThemePoint = { id: string; name: string; color: string; icon: string; href?: string | null };
+
+/** 옆 목록 입력(SideList props) → 모델 */
+export function pageListModel(o: {
+  label: string;
+  items?: any[];
+  head?: { title: string; hanja?: string | null; href: string } | null;
+  draftLabel?: string;
+  themePoints?: ThemePoint[] | null;
+  themeCurrent?: string | null;
+  themeHead?: ThemeHead;
+  pos?: string;
+}): PageListModel {
+  const draftLabel = o.draftLabel ?? "작성 중";
+  const theme = o.themePoints?.length
+    ? {
+        current: o.themeCurrent ?? null,
+        head: o.themeHead ?? null,
+        points: o.themePoints.map(({ id, name, color, icon, href }) => ({ id, name, color, icon, href: href ?? null })),
+      }
+    : null;
+  // 테마 화면: 위치(1/5)·목록 수는 테마 줄(머리 + 링크 있는 장소) 순서로
+  const src: any[] = theme
+    ? [
+        ...(theme.head?.href ? [{ title: theme.head.title, href: theme.head.href, on: !!theme.head.on }] : []),
+        ...theme.points.filter((p) => p.href).map((p) => ({ title: p.name, href: p.href, on: p.id === theme.current })),
+      ]
+    : (o.items ?? []);
+  const items: PageModelItem[] = src.map((s, i) => ({
+    title: String(s.title ?? ""),
+    href: String(s.href ?? ""),
+    on: !!s.on,
+    hanja: s.hanja ?? "",
+    sub: s.sub ?? "",
+    group: s.group ?? "",
+    groupSub: s.groupSub ?? "",
+    fold: !!s.fold,
+    draft: s.draft ? (typeof s.draft === "string" ? s.draft : draftLabel) : "",
+    sep: !!s.sep && i > 0,
+    marker: s.marker ? { color: s.marker.color ?? "", icon: s.marker.icon ?? "" } : null,
+    theme: s.theme ? { label: s.theme.label, color: s.theme.color ?? "" } : null,
+  }));
+  return {
+    label: o.label,
+    head: o.head ? { title: o.head.title, hanja: o.head.hanja ?? "", href: o.head.href } : null,
+    items,
+    theme,
+    pos: o.pos ?? "",
+  };
+}
