@@ -1,0 +1,50 @@
+---
+// 상세 화면 틀 하나 (2026-12-04, 부품 통합 PR-4) — 자료실·소개·전각·미디어·보관함 글 상세가 이 틀로 그린다.
+// 위쪽(slot "top": 탭 줄·미리보기 안내 등) + 가운데 본문(slot) + 옆 목록(SideList — 좁은 화면에서는 아래 막대 '목록' 시트·위치 표시)
+// + 이전·다음(DocPager — 아래 막대 ‹ ›) + 아래(slot "after": 다른 영상 등).
+// 옆 목록을 보일지는 한 규칙: 항목이 2개 이상이거나 지도 테마 화면. 이전·다음은 목록 순서(lib/page-list.ts pageNeighbors 등).
+// side 항목: { key, title, hanja?, sub?, href, on?, draft?, group?, groupSub?, fold?, sep?, marker?, theme? } — 뜻은 page-list.ts
+import Base from "../../layouts/Base.astro";
+import DocPager from "./DocPager.astro";
+import SideList from "./SideList.astro";
+const {
+  title,
+  description = undefined,
+  side = [],
+  sideLabel = "목록",
+  sideHead = null,
+  draftLabel = undefined,
+  pos = undefined,
+  themePoints = null,
+  themeCurrent = null,
+  themeHead = null,
+  prev = null,
+  next = null,
+} = Astro.props;
+const theme = themePoints?.length ? themePoints : null;
+const split = side.length > 1 || !!theme;
+---
+
+<Base title={title} description={description} tight>
+  <slot name="head" slot="head" />
+  <slot name="top" />
+  <div class:list={[{ "doc-split": split }]}>
+    <div class="doc-main">
+      <slot />
+    </div>
+    {split && (
+      <SideList
+        label={sideLabel}
+        items={side}
+        head={sideHead}
+        draftLabel={draftLabel}
+        pos={pos}
+        themePoints={theme}
+        themeCurrent={themeCurrent}
+        themeHead={themeHead}
+      />
+    )}
+  </div>
+  {(prev || next || split) && <DocPager prev={prev} next={next} />}
+  <slot name="after" />
+</Base>

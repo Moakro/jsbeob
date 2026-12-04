@@ -1,10 +1,8 @@
 ---
-import Base from "../../layouts/Base.astro";
+import DocFrame from "../../components/content/DocFrame.astro";
 import { listVideos } from "../../lib/content";
 import { pageNeighbors } from "../../lib/page-list";
 import VideoCard from "../../components/media/VideoCard.astro";
-import DocPager from "../../components/content/DocPager.astro";
-import SideList from "../../components/content/SideList.astro";
 export const prerender = false;
 const id = Astro.params.id ?? "";
 if (!/^[\w-]{11}$/.test(id)) return new Response("not found", { status: 404 });
@@ -16,7 +14,8 @@ const title = v?.title ?? "영상";
 // 옆 목록(영상 목록, 지금 영상 강조) + 이전·다음 — 전각 상세와 같은 틀 (2026-12-02)
 const side = videos.map((x) => ({ key: x.id, title: x.title, href: `/media/${x.id}/`, on: x.id === id }));
 const { prev, next } = pageNeighbors(side);
-const split = side.some((s) => s.on) && side.length > 1;
+// 지금 영상이 목록에 없으면(목록 밖 영상) 옆 목록을 두지 않는다
+const frameSide = side.some((s) => s.on) ? side : [];
 const d = v ? new Date(v.published) : null;
 const date =
   d && !Number.isNaN(d.getTime())
@@ -24,13 +23,14 @@ const date =
     : "";
 ---
 
-<Base
+<DocFrame
   title={`${title} · 법종교 미디어`}
   description={v?.description?.slice(0, 120) || "증산법종교 유튜브 영상"}
-  tight
+  side={frameSide}
+  sideLabel="미디어 목록"
+  prev={prev}
+  next={next}
 >
-  <div class:list={[{ "doc-split": split }]}>
-  <div class="doc-main">
   <article class="vd">
     <div class="frame">
       <iframe
@@ -50,12 +50,8 @@ const date =
     </p>
     {v?.description && <div class="desc">{v.description}</div>}
   </article>
-  </div>
-  {split && <SideList label="미디어 목록" items={side} />}
-  </div>
-  {split && <DocPager prev={prev} next={next} />}
   {others.length > 0 && (
-    <section class="block">
+    <section class="block" slot="after">
       {" "}
       <div class="section-head">
         {" "}
@@ -72,7 +68,7 @@ const date =
       </div>{" "}
     </section>
   )}
-</Base>
+</DocFrame>
 
 <style>
   .vd {

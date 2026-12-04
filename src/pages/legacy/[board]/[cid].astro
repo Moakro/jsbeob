@@ -1,13 +1,10 @@
 ---
 // 옛 홈페이지 보관함 — 글 보기 (읽기 전용, 2026-11-12)
-import Base from "../../../layouts/Base.astro";
+import DocFrame from "../../../components/content/DocFrame.astro";
 import LegacyHead from "../../../components/legacy/LegacyHead.astro";
 import Prose from "../../../components/content/Prose.astro";
-import LegacySide from "../../../components/legacy/LegacySide.astro";
 import LegacySubTitle from "../../../components/legacy/LegacySubTitle.astro";
 import SubTabs from "../../../components/content/SubTabs.astro";
-import DocPager from "../../../components/content/DocPager.astro";
-import { pageListModel } from "../../../lib/page-list";
 import {
   getLegacy,
   legacyCategories,
@@ -71,15 +68,30 @@ const at = list.items.findIndex((r) => r.board === post.board && r.cid === post.
 const prev = list.above !== undefined ? nearOf(list.above) : at > 0 ? nearOf(list.items[at - 1]) : null;
 const next = list.below !== undefined ? nearOf(list.below) : at >= 0 ? nearOf(list.items[at + 1]) : null;
 const listPos = list.seq ? `${list.seq}/${list.total}` : undefined;
+// 옆 목록·목록 시트 = 이 쪽의 같은 범위 글(날짜 월-일), 지금 글 강조
+const side = list.items.map((r) => ({
+  key: `${r.board}-${r.cid}`,
+  title: r.title,
+  sub: md(r.created_at),
+  href: legacyHref(r.board, r.cid, ctx || null),
+  on: r.board === post.board && r.cid === post.cid,
+}));
 const plain = post.body_html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
 ---
 
-<Base title={`${post.title} · 옛 홈페이지 보관함`} description={plain || undefined} tight>
-  <!-- 보관함 제목은 목록과 같은 모양, 이 페이지의 h1 은 글 제목 -->
+<!-- 상세 화면 틀(DocFrame) — 옆 목록·목록 시트 = 같은 분류 글 목록(지금 글 강조), 분류 줄은 위쪽 탭(2026-12-04 오너 결정) -->
+<DocFrame
+  title={`${post.title} · 옛 홈페이지 보관함`}
+  description={plain || undefined}
+  side={side}
+  sideLabel={`${listName} 목록`}
+  pos={listPos}
+  prev={prev}
+  next={next}
+>
   <!-- 보관함 제목 배지(누르면 보관함 첫 화면). 이 페이지의 h1 은 글 제목이라 p -->
-  <LegacyHead as="p" />
-  <div class="lib-split legacy-split">
-  <article class="doc legacy lib-main">
+  <LegacyHead slot="top" as="p" />
+  <article class="doc legacy">
     <LegacySubTitle as="div" parts={[{ label: boardName, href: boardHref }]} count={g?.n ?? null} />
     {tabs.length > 0 && (
       <div class="ltabs">
@@ -157,27 +169,7 @@ const plain = post.body_html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(
       )}
     </section>
   </article>
-  <LegacySide groups={groups} board={post.board} category={ctx} drawer={false} />
-  </div>
-  <!-- 좁은 화면 목록 시트(RefDrawer)용 목록 모델 — 옆 목록과 같은 PageList 로 그린다(page-list.ts, 2026-12-04) -->
-  <div
-    hidden
-    data-page-list
-    data-page-model={JSON.stringify(
-      pageListModel({
-        label: `${listName} 목록`,
-        pos: listPos,
-        items: list.items.map((r) => ({
-          title: r.title,
-          sub: md(r.created_at),
-          href: legacyHref(r.board, r.cid, ctx || null),
-          on: r.board === post.board && r.cid === post.cid,
-        })),
-      }),
-    )}
-  ></div>
-  <DocPager prev={prev} next={next} />
-</Base>
+</DocFrame>
 
 <style>
   /* 게시판 제목 아래 분류 탭 — 목록과 같은 자리·간격 */
@@ -194,9 +186,6 @@ const plain = post.body_html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.6;
-  }
-  .legacy-split {
-    margin-top: 0;
   }
   .post-title {
     margin: 18px 0 8px;
