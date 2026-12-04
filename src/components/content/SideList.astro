@@ -7,8 +7,9 @@
 // themePoints(+themeCurrent·themeHead): 지도 테마 안 화면 — 줄 대신 테마 목록(ThemeRows)
 import PageList from "./PageList.svelte";
 import { pageListModel } from "../../lib/page-list";
-const { label, items = [], draftLabel, head = null, themePoints = null, themeCurrent = null, themeHead = null } = Astro.props;
-const model = pageListModel({ label, items, head, draftLabel, themePoints, themeCurrent, themeHead });
+// pos: 목록이 한 쪽만 싣는 경우(보관함 글) 전체 위치 '12/340'
+const { label, items = [], draftLabel, head = null, themePoints = null, themeCurrent = null, themeHead = null, pos = undefined } = Astro.props;
+const model = pageListModel({ label, items, head, draftLabel, themePoints, themeCurrent, themeHead, pos });
 ---
 
 <aside class="side" aria-label={label} data-page-list data-page-model={JSON.stringify(model)}>

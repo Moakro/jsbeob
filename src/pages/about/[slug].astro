@@ -1,12 +1,10 @@
 ---
-import Base from "../../layouts/Base.astro";
+import DocFrame from "../../components/content/DocFrame.astro";
 import { aboutBlocks, aboutCats, GUIDE_LABEL } from "../../lib/about-groups";
 import { getArticle, listArticles, listBranches } from "../../lib/content";
 import AboutSubnav from "../../components/content/AboutSubnav.astro";
 import AboutDoc from "../../components/content/AboutDoc.astro";
-import DocPager from "../../components/content/DocPager.astro";
 import PreviewNotice from "../../components/content/PreviewNotice.astro";
-import SideList from "../../components/content/SideList.astro";
 import { pageNeighbors } from "../../lib/page-list";
 export const prerender = false;
 const preview = Astro.url.searchParams.get("preview") === "1";
@@ -44,23 +42,17 @@ if (!side.some((s) => s.on)) {
   if (lastGuide >= 0) side.splice(lastGuide + 1, 0, me);
   else side.unshift(me);
 }
-const split = side.length > 1;
 // 이전·다음 = 옆 목록 순서 그대로(위치 표시와 같은 목록, 2026-12-04 오너 결정 — 예전엔 같은 분류 안에서만)
 const { prev, next } = pageNeighbors(side);
 const listLabel = "소개 목록";
 ---
 
-<Base title={title} description={summary ?? void 0} tight>
-  {" "}
-  <PreviewNotice status={status} editHref={editHref} />{" "}
+<DocFrame title={title} description={summary ?? void 0} side={side} sideLabel={listLabel} draftLabel="비공개" prev={prev} next={next}>
   {/* 소개는 교단 공식 안내 — 페이지 피드(교인 댓글)는 두지 않는다 (2026-11-20).
       자료 서랍 버튼은 본문에 자료 인용 링크가 있는 글(창교 등)에만 저절로 나온다 */}
-  <AboutSubnav articles={all} current={entry.kind} />
-  <div class:list={[{ "doc-split": split }]}>
-    <div class="doc-main">
-      <AboutDoc entry={entry} editHref={editHref} branches={branches} />
-    </div>
-    {split && <SideList label={listLabel} items={side} draftLabel="비공개" />}
-  </div>
-  {split && <DocPager prev={prev} next={next} />}
-</Base>
+  <Fragment slot="top">
+    <PreviewNotice status={status} editHref={editHref} />
+    <AboutSubnav articles={all} current={entry.kind} />
+  </Fragment>
+  <AboutDoc entry={entry} editHref={editHref} branches={branches} />
+</DocFrame>
