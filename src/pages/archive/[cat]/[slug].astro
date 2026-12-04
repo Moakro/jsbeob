@@ -14,6 +14,7 @@ import {
 } from "../../../lib/content";
 import { articleRows, postRows } from "../../../lib/library-rows";
 import { volumeOf } from "../../../lib/library";
+import { pageNeighbors } from "../../../lib/page-list";
 import PostView from "../../../components/board/PostView.svelte";
 import PostPreload from "../../../components/board/PostPreload.astro";
 import AdminEditLink from "../../../components/content/AdminEditLink.astro";
@@ -79,11 +80,7 @@ if (!cat) {
 let side = [];
 let prev = null;
 let next = null;
-const around = (list) => {
-  const at = list.findIndex((s) => s.on);
-  prev = at > 0 ? { href: list[at - 1].href, label: list[at - 1].title } : null;
-  next = at >= 0 && at < list.length - 1 ? { href: list[at + 1].href, label: list[at + 1].title } : null;
-};
+const around = (list) => ({ prev, next } = pageNeighbors(list));
 let post = null;
 let seriesBox = null;
 if (cat.type === "post") {

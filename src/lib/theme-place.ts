@@ -6,6 +6,7 @@
 // 보통 링크 이동이라 공유·새로 고침·뒤로 가기가 그대로 된다.
 // 장소 순서·이름·페이지·마커는 API(theme-points = 서랍 테마와 같은 계산)를 그대로 따른다.
 import { LIBRARY_BOARD, getThemePoints, listThemes, type Theme } from "./content";
+import { pageNeighbors, type PageNav } from "./page-list";
 
 export type ThemePoint = { id: string; name: string; color: string; icon: string; href: string | null };
 /** 장소 페이지 종류 — 테마 안에서 그릴 수 있는 것만. 나머지(자료실 책·장 등)는 단독 페이지로 링크 */
@@ -43,8 +44,6 @@ export const findTheme = async (request: Request, key: string) =>
 /** 테마 소개 화면 제목 — 소개 글 제목, 소개 글이 없으면 테마 이름 */
 export const themeTitle = (theme: Theme) => theme.post?.title ?? theme.name;
 
-type Nav = { href: string; label: string } | null;
-
 /** 테마 화면 제목 앞 지도 테마 칩(ThemeChip) — 이름·색 = 지도 테마, 누르면 테마 소개 화면 (2026-12-02) */
 export const themeChipOf = (theme: Theme) => ({ label: theme.name, color: theme.color, href: theme.href });
 
@@ -65,9 +64,7 @@ export async function themeFrame(request: Request, theme: Theme, pointId: string
     { key: `theme:${theme.key}`, title: themeTitle(theme), href: theme.href, on: !pointId },
     ...points.filter((p) => p.href).map((p) => ({ key: `point:${p.id}`, title: p.name, href: p.href!, on: p.id === pointId })),
   ];
-  const at = seq.findIndex((s) => s.on);
-  const prev: Nav = at > 0 ? { href: seq[at - 1].href, label: seq[at - 1].title } : null;
-  const next: Nav = at >= 0 && at < seq.length - 1 ? { href: seq[at + 1].href, label: seq[at + 1].title } : null;
+  const { prev, next }: { prev: PageNav; next: PageNav } = pageNeighbors(seq);
   const point = pointId ? (points.find((p) => p.id === pointId) ?? null) : null;
   const head = { title: themeTitle(theme), href: theme.href, on: !pointId, theme: { label: theme.name, color: theme.color } };
   return { prev, next, points, point, head, chip: themeChipOf(theme) };

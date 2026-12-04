@@ -1,6 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import { listVideos } from "../../lib/content";
+import { pageNeighbors } from "../../lib/page-list";
 import VideoCard from "../../components/media/VideoCard.astro";
 import DocPager from "../../components/content/DocPager.astro";
 import SideList from "../../components/content/SideList.astro";
@@ -14,10 +15,8 @@ const others = videos.filter((x) => x.id !== id).slice(0, 6);
 const title = v?.title ?? "영상";
 // 옆 목록(영상 목록, 지금 영상 강조) + 이전·다음 — 전각 상세와 같은 틀 (2026-12-02)
 const side = videos.map((x) => ({ key: x.id, title: x.title, href: `/media/${x.id}/`, on: x.id === id }));
-const at = side.findIndex((s) => s.on);
-const prev = at > 0 ? { href: side[at - 1].href, label: side[at - 1].title } : null;
-const next = at >= 0 && at < side.length - 1 ? { href: side[at + 1].href, label: side[at + 1].title } : null;
-const split = at >= 0 && side.length > 1;
+const { prev, next } = pageNeighbors(side);
+const split = side.some((s) => s.on) && side.length > 1;
 const d = v ? new Date(v.published) : null;
 const date =
   d && !Number.isNaN(d.getTime())
