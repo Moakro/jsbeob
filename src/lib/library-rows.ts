@@ -42,13 +42,14 @@ export const placeRow = (p: any): LibRow => ({
 
 /**
  * 지도 테마 줄 — 장소 탭·'전체' 탭 장소 상자·장소 옆 목록·모바일 목록 시트 맨 위. 모든 목록이 이 한 규칙(2026-12-02 오너 결정):
- * 제목(소개 글 제목) 앞에 지도 테마 칩(ThemeChip — 지도 테마 이름·색), 누르면 테마 소개 화면.
+ * 제목(소개 글 제목, 없으면 테마 이름) 앞에 지도 테마 칩(ThemeChip — 지도 테마 이름·색), 누르면 테마 소개 화면.
  */
 export const themeRow = (t: any): LibRow => ({
   key: `theme:${t.key}`,
-  id: t.post.id,
+  id: t.post?.id ?? null,
   href: t.href,
-  title: t.post.title,
+  // 소개 글 제목, 소개 글이 없는 테마는 테마 이름(theme-place.ts themeTitle 과 같은 규칙, 2026-12-04 — 모든 지도 테마가 줄을 가진다)
+  title: t.post?.title ?? t.name,
   theme: { label: t.name, color: t.color },
 });
 

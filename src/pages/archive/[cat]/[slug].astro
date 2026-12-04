@@ -90,7 +90,7 @@ if (cat.type === "post") {
   const m = isPostId ? await getLibraryPostMeta(Astro.request, slug) : null;
   if (!m || m.board !== LIBRARY_BOARD) return notFound();
   // 지도 테마 소개 글은 자료실 '장소' 탭 소속 — 테마 주소(/archive/places/<테마 키>/)로 (2026-12-02)
-  const theme = (await listThemes(Astro.request)).find((t) => t.post.id === m.id);
+  const theme = (await listThemes(Astro.request)).find((t) => t.post?.id === m.id);
   if (theme) return Astro.redirect(theme.href, 301);
   const category = m.category ?? LIBRARY_BOARD;
   if (category !== key) return Astro.redirect(libPostHref(category, slug), 301);

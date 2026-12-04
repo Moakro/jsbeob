@@ -378,6 +378,10 @@
   /** name: 이 테마에서 보이는 이름, alias·page: 테마 안 덮어쓰기(없으면 null) */
   type ThemePoint = { id: string; name: string; color: string; icon: string; alias: string | null; page: { kind: string; id: string } | null };
   let theme = $state<{ name: string; color: string; key: string; points: ThemePoint[] } | null>(null);
+  /** 지금 쪽이 테마 첫 쪽이거나 테마 장소 쪽인가(주석 카드 등 테마 밖 쪽이 아닌가) — 서랍 머리 배지 = 지도 테마 칩 */
+  const inThemePage = $derived(
+    !!theme && (active === 0 || theme.points.some((p) => tabs[active]?.key.endsWith(`:${p.id}`))),
+  );
   /** 모바일: 테마가 켜진 동안 아래로 내리면 닫지 않고 한 줄로 접는다 */
   let mini = $state(false);
 
@@ -1053,8 +1057,9 @@
       {#if mapMode && view === "card" && current}
         <div class="sd-title">
           {#if current.card}
-            <!-- 테마 서랍의 배지 = 지도 테마 이름, 누르면 첫 쪽(소개·장소 목록)으로(첫 쪽에서는 그대로) -->
-            {#if theme && current.card.label && (active === 0 || current.card.label === theme.name)}<ThemeChip
+            <!-- 테마 서랍의 배지 = 지도 테마 이름, 누르면 첫 쪽(소개·장소 목록)으로(첫 쪽에서는 그대로).
+                 모든 지도 테마에 같은 규칙 — 첫 쪽과 테마 장소 쪽 모두(소개 글 유무·장소 카드 분류와 상관없이, 2026-12-04) -->
+            {#if theme && inThemePage}<ThemeChip
                 label={theme.name}
                 color={theme.color}
                 onclick={() => goTo(0)}

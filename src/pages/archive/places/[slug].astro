@@ -2,9 +2,12 @@
 // 자료실 장소 화면 — 자료실 틀(ArchiveFrame: 탭 줄 '장소' 켜짐·옆 목록·모바일 목록 시트·‹ ›) 안에서 (2026-12-02).
 //  - 장소: 옆 목록·모바일 목록 시트 = 맨 위 테마(지도 테마 칩) → 구분선 → 장소 최근 등록순(번호 없음), 지금 장소 강조. 제목 앞 테마 칩 없음
 //  - 지도 테마 소개(테마 키 = 태그 slug): 옆 목록 = 그 테마 장소만(지도 시트 첫 쪽과 같은 번호 줄), 제목 앞 테마 칩 (2026-12-02)
+//    소개 글이 없는 테마도 같은 틀 — 본문만 없고 제목(테마 칩) + 번호 목록 (2026-12-04 일반화)
 import { getPlace, listLibraryCategories, listPlaceIndex, listThemes } from "../../../lib/content";
 import { placeRecentGroups, placeSideItems } from "../../../lib/library-rows";
-import { findTheme, themeFrame } from "../../../lib/theme-place";
+import { findTheme, themeFrame, themeTitle } from "../../../lib/theme-place";
+import PageTitle from "../../../components/content/PageTitle.astro";
+import ThemeRows from "../../../components/content/ThemeRows.svelte";
 import PostView from "../../../components/board/PostView.svelte";
 import PostPreload from "../../../components/board/PostPreload.astro";
 import ArchiveFrame from "../../../components/content/ArchiveFrame.astro";
@@ -43,7 +46,7 @@ if (theme) {
 {
   theme ? (
     <ArchiveFrame
-      title={theme.post.title}
+      title={themeTitle(theme)}
       current="places"
       categories={categories}
       themePoints={frame.points}
@@ -52,10 +55,19 @@ if (theme) {
       prev={prev}
       next={next}
     >
-      <PostPreload slot="head" board={theme.post.board} id={theme.post.id} />
-      <div class="post-wrap">
-        <PostView client:load board={theme.post.board} id={theme.post.id} crumbs={false} themePoints={frame.points} themeChip={frame.chip} />
-      </div>
+      {theme.post && <PostPreload slot="head" board={theme.post.board} id={theme.post.id} />}
+      {theme.post ? (
+        <div class="post-wrap">
+          <PostView client:load board={theme.post.board} id={theme.post.id} crumbs={false} themePoints={frame.points} themeChip={frame.chip} />
+        </div>
+      ) : (
+        <div class="post-wrap">
+          <PageTitle title={theme.name} theme={frame.chip} />
+          <div class="rows">
+            <ThemeRows points={frame.points} />
+          </div>
+        </div>
+      )}
     </ArchiveFrame>
   ) : (
     <ArchiveFrame
@@ -79,5 +91,16 @@ if (theme) {
   .post-wrap {
     max-width: 760px;
     margin-top: 20px;
+  }
+  /* 본문 아래 번호 장소 목록 — 넓은 화면(>860px)은 오른쪽 옆 목록과 같아 숨긴다(테마 안 장소 화면과 같은 규칙) */
+  @media (min-width: 861px) {
+    .rows {
+      display: none;
+    }
+  }
+  /* 소개 본문이 없으면 번호 목록이 제목 줄 바로 아래 — 제목 밑줄과 겹선이 되지 않게 목록 윗줄·위 여백을 뺀다 */
+  .rows :global(.th-rows) {
+    margin-top: 0;
+    border-top: 0;
   }
 </style>

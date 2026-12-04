@@ -582,6 +582,39 @@ try {
   const old = await site(`/archive/etc/${pEtc}/`);
   check("예전 주소 /archive/etc/<글>/ → 301 테마 주소", old.status === 301 && (old.loc ?? "").endsWith(`/archive/places/${encodeURIComponent(`시험테마2-${stamp}`)}/`), `${old.status} ${old.loc}`);
   check("카드(post) 주소도 테마 주소", (await call(`/api/content/card?kind=post&id=${pEtc}`)).data.card?.href === `/archive/places/${encodeURIComponent(`시험테마2-${stamp}`)}/`);
+  {
+    // 소개 글 없는 테마(2026-12-04 일반화) — 모든 지도 테마가 같은 틀: 테마 목록, 소개 화면(제목 = 테마 이름 + 테마 칩 + 번호 목록, 본문만 없음),
+    // 테마 안 장소 화면, 장소 탭·'전체' 탭 테마 줄, 사이트맵. 소개 글 유무는 본문 있음/없음 차이뿐
+    const slug3 = `시험테마3-${stamp}`;
+    const name3 = `시험테마3 ${stamp}`;
+    const tg4 = await call("/api/admin/tags", { c: c100, method: "POST", json: tagBody({ name: name3, slug: slug3, theme_post_id: null, points: [pA, pB, pC] }) });
+    if (idOf(tg4)) made.tags.push(idOf(tg4));
+    const href3 = `/archive/places/${encodeURIComponent(slug3)}/`;
+    const th3 = ((await call("/api/content/themes")).data.themes ?? []).find((t) => t.key === slug3);
+    check("소개 글 없는 테마: /api/content/themes 에 있음(post=null, 주소)", !!idOf(tg4) && th3?.post === null && th3?.href === href3 && th3?.name === name3, JSON.stringify(th3));
+    const tp3 = (await call(`/api/content/theme-points?tag=${encodeURIComponent(slug3)}`)).data.points ?? [];
+    check("소개 글 없는 테마: theme-points?tag= = 테마 순서, 비공개 C 빠짐", JSON.stringify(tp3.map((p) => p.id)) === JSON.stringify([pA, pB]), JSON.stringify(tp3.map((p) => p.id)));
+    check("theme-points?tag= 없는 태그 → 빈 목록", ((await call(`/api/content/theme-points?tag=no-such-${stamp}`)).data.points ?? []).length === 0);
+    const intro3 = await site(href3);
+    const side3 = intro3.html.slice(intro3.html.indexOf("data-page-list"), intro3.html.indexOf("</aside>", intro3.html.indexOf("data-page-list")));
+    const chip3 = (h) => (h.match(/class="th-chip is-btn[^"]*" href="([^"]*)"[^>]*>(?:<!--[^>]*-->)?<span class="dot[^"]*"[^>]*><\/span>(?:<!--[^>]*-->)?([^<]*)</) ?? []).slice(1);
+    check(
+      "소개 글 없는 테마: 소개 화면 200 · 제목 = 테마 이름 · 제목 앞 테마 칩(누르면 이 화면) · 옆 목록 = 테마 줄(지금 줄) + 번호 줄 · 본문 번호 목록",
+      intro3.status === 200 && intro3.html.includes(`<title>${name3}`) && JSON.stringify(chip3(intro3.html)) === JSON.stringify([href3, name3]) &&
+        new RegExp(`href="${href3}"[^>]*data-title="${name3}"[^>]*data-theme-label="${name3}"`).test(side3) && cur(side3) === name3 &&
+        side3.includes("data-theme-points") && intro3.html.includes(`href="${href3}${pA}/"`) && (intro3.html.match(/class="th-rows/g) ?? []).length >= 2,
+      `${intro3.status} chip=${chip3(intro3.html)} cur=${cur(side3)}`,
+    );
+    const a3 = await site(`${href3}${pA}/`);
+    check("소개 글 없는 테마: 장소 화면 A = 장소 자료 본문 · 제목 '장소 — 테마 이름' · 제목 앞 테마 칩", a3.status === 200 && a3.html.includes(`장소본문 ${stamp}`) && a3.html.includes(`<title>시험장소A ${stamp} — ${name3}`) && JSON.stringify(chip3(a3.html)) === JSON.stringify([href3, name3]), `${a3.status}`);
+    const tab3 = (await site("/archive/places/")).html;
+    const row3 = tab3.slice(tab3.indexOf(`href="${href3}"`), tab3.indexOf("</a>", tab3.indexOf(`href="${href3}"`)));
+    check("소개 글 없는 테마: 장소 탭 테마 줄 = 지도 테마 칩 + 테마 이름", tab3.includes(`href="${href3}"`) && row3.includes("th-chip") && row3.includes(name3), row3.slice(0, 200));
+    const sm = await (await fetch(SITE + "/sitemap-content.xml")).text();
+    check("소개 글 없는 테마: 사이트맵에 테마 주소", sm.includes(encodeURI(decodeURI(href3))));
+    // 아래 '태그 숨김' 시험이 A·B 를 이 테마로 보이지 않게 — 테마 2 처럼 여기서 지운다
+    await call(`/api/admin/tags/${idOf(tg4)}`, { c: c100, method: "DELETE" });
+  }
   await call(`/api/admin/tags/${idOf(tg3)}`, { c: c100, method: "DELETE" });
   d1(`UPDATE tag_links SET ref_kind=NULL, ref_id=NULL WHERE ${ovB}`);
   // 지도 테마 지도 블록(map + tag, 2026-12-02) — 테마 장소 전부(공개만, 테마 순서·이름 덮어쓰기) 번호 마커 + '지도에서 보기 →'(/map/?tag=)

@@ -1826,17 +1826,27 @@ async function themeCard(env, vis, id) {
   card.body_html = parts.join("\n");
   return json({ card });
 }
-/** 테마 소개 글 페이지의 장소 목록(2026-12-02) — 이 글을 소개 글로 쓰는 지도 테마(tags.theme_post_id)의 장소를 테마 순서대로.
+/** 지도 테마의 장소 목록(2026-12-02, 2026-12-04 일반화) — 테마 틀(소개 화면·장소 화면의 번호 목록)이 쓴다. 장소는 테마 순서대로.
+ *  테마 = ?tag=<태그 slug>(모든 지도 테마 — 소개 글이 없어도) 또는 ?post=<소개 글 id>(이 글을 소개 글로 쓰는 지도 테마).
  *  번호 = 지도 마커 번호(목록 순서), 이름·페이지는 서랍과 같은 규칙: 이름 = 테마 안 이름(tag_links.label) > 지도 장소 이름, 페이지 = 테마 안 덮어쓰기(ref_kind/ref_id)
- *  > 지도 장소에 연결된 장소 자료. 공개된 페이지가 없으면 href=null. 테마 소개 글이 아니면 points=[]. */
+ *  > 지도 장소에 연결된 장소 자료. 공개된 페이지가 없으면 href=null. 지도 테마가 아니면 points=[]. */
 async function publicThemePoints(req, env) {
-  const id = new URL(req.url).searchParams.get("post") ?? "";
-  if (!id || id.length > 64) return json({ error: "invalid" }, 400);
-  const post = await env.DB.prepare(
-    `SELECT id FROM posts po WHERE po.id=? AND po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})`
-  ).bind(id).first();
-  if (!post) return json({ points: [] });
-  const pts = await themeTagPoints(env, id);
+  const q = new URL(req.url).searchParams;
+  const slug = q.get("tag");
+  let tagId = null;
+  if (slug !== null) {
+    if (!slug || slug.length > 200) return json({ error: "invalid" }, 400);
+    tagId = (await env.DB.prepare("SELECT id FROM tags WHERE slug=? AND on_map=1 AND status='active'").bind(slug).first())?.id ?? null;
+  } else {
+    const id = q.get("post") ?? "";
+    if (!id || id.length > 64) return json({ error: "invalid" }, 400);
+    const post = await env.DB.prepare(
+      `SELECT id FROM posts po WHERE po.id=? AND po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})`
+    ).bind(id).first();
+    if (post) tagId = await themeTagOfPost(env, id);
+  }
+  if (!tagId) return json({ points: [] });
+  const pts = await tagPoints(env, tagId);
   const styles = await pointStyles(env.DB, pts.map((p) => p.id));
   const load = themeRowLoader(env, "public");
   const points = [];
@@ -1849,37 +1859,46 @@ async function publicThemePoints(req, env) {
   }
   return json({ points });
 }
-/** 지도 테마 목록(2026-12-02) — 소개 글이 지정된 지도 표시 태그마다 하나(같은 글을 여러 태그가 쓰면 첫 태그, themeTagPoints 와 같은 순서).
- *  테마 틀(자료실 '장소' 탭 아래 /archive/places/<key>/)·장소 탭 목록·사이트맵·예전 글 주소 넘김이 쓴다. key = 태그 slug */
+/** 지도 테마 목록(2026-12-02, 2026-12-04 일반화) — 지도 표시 태그(공개된 장소가 하나라도 있는 것)마다 하나. 소개 글(tags.theme_post_id)은 있으면 post,
+ *  없으면 post=null(소개 글 유무는 소개 화면에 본문이 있느냐 없느냐의 차이일 뿐 틀은 같다). 같은 소개 글을 여러 태그가 쓰면 글은 첫 태그에만
+ *  (themeTagOfPost 와 같은 순서). 테마 틀(자료실 '장소' 탭 아래 /archive/places/<key>/)·장소 탭 목록·사이트맵·예전 글 주소 넘김이 쓴다. key = 태그 slug */
 async function publicThemes(env) {
   const rs = (await env.DB.prepare(
-    `SELECT t.slug, t.name, t.color, t.icon, po.id AS post_id, po.board AS post_board, po.title AS post_title, po.updated_at
-       FROM tags t JOIN posts po ON po.id=t.theme_post_id
+    `SELECT t.slug, t.name, t.color, t.icon, t.updated_at AS tag_updated_at,
+            CASE WHEN po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL}) THEN po.id END AS post_id,
+            po.board AS post_board, po.title AS post_title, po.updated_at
+       FROM tags t LEFT JOIN posts po ON po.id=t.theme_post_id
       WHERE t.on_map=1 AND t.status='active'
-        AND po.status='published' AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})
+        AND EXISTS (SELECT 1 FROM tag_links tl JOIN map_points mp ON mp.id=tl.owner_id
+                     WHERE tl.tag_id=t.id AND tl.owner_type='point' AND mp.status='published')
       ORDER BY t.sort_order, t.name`
   ).all()).results ?? [];
   const seen = new Set();
   const themes = [];
   for (const r of rs) {
-    if (seen.has(r.post_id)) continue;
-    seen.add(r.post_id);
-    themes.push({ key: r.slug, name: r.name, color: r.color, icon: r.icon, post: { id: r.post_id, board: r.post_board, title: r.post_title }, updated_at: r.updated_at, href: themeHref(r.slug) });
+    const post = r.post_id && !seen.has(r.post_id) ? { id: r.post_id, board: r.post_board, title: r.post_title } : null;
+    if (post) seen.add(post.id);
+    themes.push({ key: r.slug, name: r.name, color: r.color, icon: r.icon, post, updated_at: post ? r.updated_at : r.tag_updated_at ?? null, href: themeHref(r.slug) });
   }
   return json({ themes });
 }
-/** 지도 테마의 장소들 — 서랍 테마(themeCard)와 테마 소개 글 페이지(publicThemePoints)가 같이 쓴다(2026-12-02, 둘이 어긋나지 않게 한 곳에서).
- *  테마 = 이 글을 소개 글로 쓰는 지도 표시 태그(tags.theme_post_id, 여럿이면 첫 태그), 순서 = tag_links.sort_order(= 지도 마커 번호).
- *  지도(publicListPoints)의 태그 members 와 같은 조건(공개된 지도 장소, 좌표 조건 없음). */
-async function themeTagPoints(env, postId) {
-  const tag = await env.DB.prepare(
+/** 이 글을 소개 글로 쓰는 지도 테마(여럿이면 첫 태그) — 서랍 테마 카드(themeCard)·theme-points?post= 가 쓴다 */
+async function themeTagOfPost(env, postId) {
+  return (await env.DB.prepare(
     "SELECT id FROM tags WHERE theme_post_id=? AND on_map=1 AND status='active' ORDER BY sort_order, name LIMIT 1"
-  ).bind(postId).first();
-  if (!tag) return [];
+  ).bind(postId).first())?.id ?? null;
+}
+/** 지도 테마의 장소들 — 서랍 테마(themeCard)와 테마 틀(publicThemePoints)이 같이 쓴다(2026-12-02, 둘이 어긋나지 않게 한 곳에서).
+ *  순서 = tag_links.sort_order(= 지도 마커 번호). 지도(publicListPoints)의 태그 members 와 같은 조건(공개된 지도 장소, 좌표 조건 없음). */
+async function tagPoints(env, tagId) {
   return (await env.DB.prepare(
     `${POINT_SELECT.replace("SELECT ", "SELECT tl.label AS tl_label, tl.ref_kind AS tl_ref_kind, tl.ref_id AS tl_ref_id, ")} JOIN tag_links tl ON tl.tag_id=? AND tl.owner_type='point' AND tl.owner_id=mp.id
       WHERE mp.status='published' ORDER BY tl.sort_order, mp.name`
-  ).bind(tag.id).all()).results ?? [];
+  ).bind(tagId).all()).results ?? [];
+}
+async function themeTagPoints(env, postId) {
+  const tagId = await themeTagOfPost(env, postId);
+  return tagId ? tagPoints(env, tagId) : [];
 }
 /** 테마 장소 자리의 페이지 행 읽기(같은 요청 안에서 한 번씩) — _type, _href(페이지 주소), 글은 _html(그린 본문) */
 function themeRowLoader(env, vis) {
