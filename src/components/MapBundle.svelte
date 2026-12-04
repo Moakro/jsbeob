@@ -7,6 +7,7 @@
   import { onMount, tick, type Component } from "svelte";
   import { hasKakaoKey, loadKakaoMaps } from "../lib/kakao-maps";
   import { DOC_MARKER, iconPath, MAP_HOME, markerStyle } from "../lib/map-categories";
+  import { PHONE_MAX } from "../lib/breakpoints";
 
   interface Place {
     id: string;
@@ -299,7 +300,7 @@
       }
     };
     const onResize = () => {
-      wide = window.innerWidth > 760;
+      wide = window.innerWidth > PHONE_MAX;
       if (open) syncInsets();
     };
     onResize();

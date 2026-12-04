@@ -21,6 +21,7 @@
   import { blurOnTouch } from "../lib/touch";
   import { loadKakaoMaps } from "../lib/kakao-maps";
   import { iconPath, DOC_MARKER, BRAND_COLOR, MARKER_DEFAULT, isDocMarker } from "../lib/map-categories";
+  import { PHONE_MAX } from "../lib/breakpoints";
   import MapSearchButton from "./MapSearchButton.svelte";
 
   type DisplayPlace = {
@@ -445,7 +446,7 @@
       .map((id) => places.find((p) => keyOf(p) === id))
       .filter((p): p is DisplayPlace => !!p && hasCoord(p));
     if (!pts.length) return;
-    const narrow = container.clientWidth <= 760;
+    const narrow = container.clientWidth <= PHONE_MAX;
     const padTop = searchPlaceholder ? 110 : 56;
     const padRight = narrow ? 56 : Math.min(460, container.clientWidth * 0.45);
     const padBottom = narrow ? Math.round(window.innerHeight * 0.3) + 24 : 60;

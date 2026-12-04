@@ -1,6 +1,7 @@
 <script lang="ts">
   // 도생광장 PC 의 앨범·회원 모달 — 'jb:section-open' 이벤트나 #album/#members 해시로 연다.
   // 복원(2026-11-01): 배포본 SSR(CommunityHome 청크)·클라이언트(_astro/CommunityModals.*.js) 기준.
+  import { MQ } from "../../lib/breakpoints";
   import { onMount } from "svelte";
   import { ORIALTER_FILTER_EVENT } from "../../lib/api";
   import ModalFrame from "../ModalFrame.svelte";
@@ -22,7 +23,7 @@
     };
     window.addEventListener("jb:section-open", onOpen);
     const h = location.hash.slice(1);
-    if ((h === "album" || h === "members") && matchMedia("(min-width: 861px)").matches) key = h;
+    if ((h === "album" || h === "members") && matchMedia(MQ.wide).matches) key = h;
     window.addEventListener(ORIALTER_FILTER_EVENT, onFilter);
     return () => {
       window.removeEventListener("jb:section-open", onOpen);

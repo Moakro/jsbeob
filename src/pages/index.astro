@@ -254,6 +254,7 @@ const heroSizes = "(max-width: 430px) 534px, 125vw";
   <NewsModal client:load />
 </Base>{" "}
 <script>
+  import { MQ } from "../lib/breakpoints";
   // 복원: 배포본 번들(압축)에서 되살린 스크립트 — 변수 이름은 압축 결과 그대로다.
   import { confirmDialog as J } from "../lib/confirm";
   globalThis.process ??= {};
@@ -336,7 +337,7 @@ const heroSizes = "(max-width: 430px) 534px, 125vw";
     E = document.querySelector("[data-hero-caption]"),
     o = document.querySelector("[data-hero-toggle]"),
     w = h ? JSON.parse(h.dataset.videos || "[]") : [],
-    I = window.matchMedia("(min-width: 861px) and (prefers-reduced-motion: no-preference)"),
+    I = window.matchMedia(`${MQ.wide} and (prefers-reduced-motion: no-preference)`),
     g = "https://www.youtube-nocookie.com";
   let n = null,
     D = !1;

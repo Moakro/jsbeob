@@ -12,6 +12,7 @@
   import ThemeRows from "./content/ThemeRows.svelte";
   import ThemeChip from "./content/ThemeChip.svelte";
   import DrawerCloseTab from "./DrawerCloseTab.svelte";
+  import { MQ } from "../lib/breakpoints";
 
   interface Ref {
     kind: string;
@@ -474,8 +475,10 @@
   let mapPage = $state(false);
   /** 페이지가 [data-drawer-nofab] 이면 오른쪽 서랍 버튼을 숨긴다(소개 등). 목록 시트·링크 카드는 그대로 */
   let noFab = $state(false);
+  /** 휴대폰 폭(≤760) */
   let sheetMedia = $state(false);
-  const sheet = $derived(sheetMedia);
+  /** 아래 시트로 여나 — 지도(장소 서랍)는 휴대폰만, 그 밖(자료·목록 시트)은 좁은 화면 전체(lib/breakpoints.ts 표, 2026-12-04) */
+  const sheet = $derived(mapMode ? sheetMedia : narrow);
   /** 모바일 지도 페이지에서 테마가 켜진 동안 — 닫지 않고 한 줄로 접는다 */
   const canMini = $derived(sheetMedia && !!theme && mapPage && !modal);
   let vh = $state(800);
@@ -809,7 +812,7 @@
     } catch {
       pageModel = null;
     }
-    const mqNarrow = window.matchMedia("(max-width: 860px)");
+    const mqNarrow = window.matchMedia(MQ.narrow);
     const syncNarrow = () => (narrow = mqNarrow.matches);
     syncNarrow();
     mqNarrow.addEventListener("change", syncNarrow);
@@ -834,7 +837,7 @@
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("jb:drawer-list", onList);
-    const mqSheet = window.matchMedia("(max-width: 760px)");
+    const mqSheet = window.matchMedia(MQ.phone);
     const syncSheet = () => (sheetMedia = mqSheet.matches);
     const syncVh = () => (vh = window.innerHeight);
     syncSheet();
