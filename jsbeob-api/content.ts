@@ -397,19 +397,24 @@ async function publicListPlaces(req, env, ctx) {
  *  묶음 = 지도 칩 순서(t.sort_order, t.name), 묶음 안 = 칩 안 순서(tl.sort_order, mp.name). 여러 태그면 처음 묶음에만.
  *  태그 없는 장소는 끝(sort_order, name). 아이콘·색은 지도 마커와 같은 pointStyles(map_points.icon 덮어쓰기 포함) */
 const OUTSIDE_POINT_KINDS = ["sacred", "general"];
+/** 법종교 밖 지도 장소인가(map_points.kind) — 장소 탭의 장소 줄(publicPlaceIndex)과 테마 줄(publicThemes 의 inside)이 같은 기준을 쓴다 */
+const isOutsidePointKind = (kind) => OUTSIDE_POINT_KINDS.includes(kind);
+/** 법종교 테마 — 테마 안 (공개) 지도 장소가 모두 법종교 kind(jeongak·branch·affiliated). 한 곳이라도 밖이면 아니다(2026-12-04 오너 결정) */
+const isInsideTheme = (kinds) => kinds.length > 0 && !kinds.some(isOutsidePointKind);
 async function publicPlaceIndex(req, env, ctx) {
   const vis = await viewerVis(req, ctx);
   const pts = await env.DB.prepare(
-    `SELECT id, place_id FROM map_points WHERE place_id IS NOT NULL AND kind IN (${OUTSIDE_POINT_KINDS.map(() => "?").join(",")})${vis === "public" ? " AND status='published'" : ""}`
-  ).bind(...OUTSIDE_POINT_KINDS).all();
-  const outside = new Set((pts.results ?? []).map((r) => r.place_id));
+    `SELECT id, place_id, kind FROM map_points WHERE place_id IS NOT NULL${vis === "public" ? " AND status='published'" : ""}`
+  ).all();
+  const outsidePts = (pts.results ?? []).filter((r) => isOutsidePointKind(r.kind));
+  const outside = new Set(outsidePts.map((r) => r.place_id));
   if (!outside.size) return json({ items: [] });
   const rs = await env.DB.prepare(`SELECT id, slug, kind, name, name_hanja, status, created_at FROM places WHERE ${visSql(vis)} ORDER BY sort_order, name`).all();
   const places = (rs.results ?? []).filter((p) => outside.has(p.id));
   if (!places.length) return json({ items: [] });
   const byId = new Map(places.map((p) => [p.id, p]));
   const pointOf = new Map();
-  for (const r of pts.results ?? []) if (byId.has(r.place_id)) pointOf.set(r.id, r.place_id);
+  for (const r of outsidePts) if (byId.has(r.place_id)) pointOf.set(r.id, r.place_id);
   const styles = await pointStyles(env.DB, [...pointOf.keys()]);
   const placeStyle = new Map([...pointOf].map(([pid, plid]) => [plid, styles.get(pid)]));
   const tr = await env.DB.prepare(
@@ -1873,12 +1878,20 @@ async function publicThemes(env) {
                      WHERE tl.tag_id=t.id AND tl.owner_type='point' AND mp.status='published')
       ORDER BY t.sort_order, t.name`
   ).all()).results ?? [];
+  // 테마마다 공개 지도 장소 kind — 법종교 테마(inside)인지 판단(장소 탭 테마 줄에서만 뺀다. 테마 틀·지도 칩·사이트맵은 그대로, 2026-12-04)
+  const kr = (await env.DB.prepare(
+    `SELECT t.slug, mp.kind FROM tags t JOIN tag_links tl ON tl.tag_id=t.id AND tl.owner_type='point'
+       JOIN map_points mp ON mp.id=tl.owner_id
+      WHERE t.on_map=1 AND t.status='active' AND mp.status='published'`
+  ).all()).results ?? [];
+  const kindsOf = new Map();
+  for (const r of kr) (kindsOf.get(r.slug) ?? kindsOf.set(r.slug, []).get(r.slug)).push(r.kind);
   const seen = new Set();
   const themes = [];
   for (const r of rs) {
     const post = r.post_id && !seen.has(r.post_id) ? { id: r.post_id, board: r.post_board, title: r.post_title } : null;
     if (post) seen.add(post.id);
-    themes.push({ key: r.slug, name: r.name, color: r.color, icon: r.icon, post, updated_at: post ? r.updated_at : r.tag_updated_at ?? null, href: themeHref(r.slug) });
+    themes.push({ key: r.slug, name: r.name, color: r.color, icon: r.icon, post, updated_at: post ? r.updated_at : r.tag_updated_at ?? null, href: themeHref(r.slug), inside: isInsideTheme(kindsOf.get(r.slug) ?? []) });
   }
   return json({ themes });
 }

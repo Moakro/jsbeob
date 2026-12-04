@@ -662,6 +662,27 @@ try {
   const plN = idOf(await call("/api/admin/content/places", { c: c100, method: "POST", json: { kind: "landmark", slug: `시험장소미연결-${stamp}`, name: `시험장소미연결 ${stamp}`, status: "published", blocks: [] } }));
   if (plN) made.places.push(plN);
   check("장소 탭 시험 준비: 법종교(전각) 장소·미연결 장소 만들기", !!(plJ && pJ && plN) && rows(`SELECT place_id FROM map_points WHERE id=${q(pJ)}`)[0]?.place_id === plJ);
+  {
+    // 법종교 테마(2026-12-04 오너 결정) — 테마 안 공개 지도 장소가 모두 법종교 kind 면 장소 탭 테마 줄에서만 빠짐(장소 줄과 같은 기준).
+    // 한 곳이라도 밖(sacred·general)이면 들어감. 테마 틀·사이트맵은 그대로
+    const slugJ = `시험법종교테마-${stamp}`;
+    const hrefJ = `/archive/places/${encodeURIComponent(slugJ)}/`;
+    const tgJ = await call("/api/admin/tags", { c: c100, method: "POST", json: tagBody({ name: `시험법종교테마 ${stamp}`, slug: slugJ, theme_post_id: null, points: [pJ] }) });
+    if (idOf(tgJ)) made.tags.push(idOf(tgJ));
+    const ths = (await call("/api/content/themes")).data.themes ?? [];
+    const thJ = ths.find((t) => t.key === slugJ);
+    const thMix = ths.find((t) => t.key === tagSlug);
+    check("법종교 테마: /api/content/themes 에 있음(inside=true), 법종교+밖 섞인 테마는 inside=false", thJ?.inside === true && thMix?.inside === false, JSON.stringify([thJ, thMix?.inside]));
+    const tabJ = (await site("/archive/places/")).html;
+    check("장소 탭: 법종교 테마 줄 빠짐, 섞인 테마 줄은 있음", !tabJ.includes(`href="${hrefJ}"`) && tabJ.includes(`href="${thMix?.href}"`));
+    const arcJ = (await site("/archive/")).html;
+    check("자료실 '전체' 탭 장소 상자: 법종교 테마 줄 빠짐(같은 규칙)", !arcJ.includes(`href="${hrefJ}"`));
+    const introJ = await site(hrefJ);
+    check("법종교 테마: 테마 화면은 그대로 열림(200, 번호 목록에 전각)", introJ.status === 200 && introJ.html.includes(`href="${hrefJ}${pJ}/"`), `${introJ.status}`);
+    const smJ = await (await fetch(SITE + "/sitemap-content.xml")).text();
+    check("법종교 테마: 사이트맵에 테마 주소 그대로", smJ.includes(encodeURI(decodeURI(hrefJ))));
+    await call(`/api/admin/tags/${idOf(tgJ)}`, { c: c100, method: "DELETE" });
+  }
   const pidx = async (c) => (await call("/api/content/place-index", { c })).data.items ?? [];
   let ix = await pidx(null);
   const ixA = ix.find((x) => x.id === plA);
