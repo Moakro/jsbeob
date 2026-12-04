@@ -20,7 +20,7 @@
   import { onMount } from "svelte";
   import { blurOnTouch } from "../lib/touch";
   import { loadKakaoMaps } from "../lib/kakao-maps";
-  import { iconPath, DOC_MARKER, BRAND_COLOR, MARKER_DEFAULT } from "../lib/map-categories";
+  import { iconPath, DOC_MARKER, BRAND_COLOR, MARKER_DEFAULT, isDocMarker } from "../lib/map-categories";
   import MapSearchButton from "./MapSearchButton.svelte";
 
   type DisplayPlace = {
@@ -264,7 +264,7 @@
         : "";
     for (const m of markers) {
       const st = styleOf(m.place);
-      const doc = st.icon === "doc" ? " is-doc" : "";
+      const doc = isDocMarker(st.icon) ? " is-doc" : "";
       const k = keyOf(m.place);
       const num = order.get(k);
       const faded = activeCat !== null && num === undefined;
@@ -1051,7 +1051,7 @@
                         <button type="button" onclick={() => pickSiteHit(p)}>
                           <span
                             class="km-r-dot"
-                            class:is-doc={st.icon === "doc"}
+                            class:is-doc={isDocMarker(st.icon)}
                             style={`background:${st.color}`}
                           ></span>
                           <span class="km-r-main">
