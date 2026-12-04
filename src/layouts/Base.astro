@@ -189,6 +189,7 @@ const FONT_CSS =
       </div>
     </footer>
     <script>
+      import { MQ } from "../lib/breakpoints";
       // 복원: 배포본 번들(압축)에서 되살린 스크립트 — 변수 이름은 압축 결과 그대로다.
       const s = document.getElementById("navToggle"),
         l = document.getElementById("navMobile"),
@@ -213,7 +214,7 @@ const FONT_CSS =
       document.addEventListener("keydown", (e) => {
         e.key === "Escape" && i() && (n(!1), s?.focus());
       });
-      window.matchMedia("(min-width: 761px)").addEventListener("change", (e) => {
+      window.matchMedia(MQ.overPhone).addEventListener("change", (e) => {
         e.matches && n(!1);
       });
       let a = window.scrollY,

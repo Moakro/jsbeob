@@ -90,13 +90,14 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
 </aside>
 
 <script>
+  import { MQ } from "../../lib/breakpoints";
   // 좁은 화면 서랍 열고 닫기 — 탭·닫기·가림막·Esc.
   // 열면 닫기 버튼에 포커스(찾기 칸에 주면 모바일 키보드가 바로 떠서 분류만 보려는 사람이 불편), 닫으면 탭으로 되돌림.
   {
     const side = document.getElementById("legacy-side");
     const fab = document.querySelector<HTMLButtonElement>("[data-legacy-side-open]");
     const scrim = document.querySelector<HTMLElement>(".ls-scrim");
-    const narrow = window.matchMedia("(max-width: 860px)");
+    const narrow = window.matchMedia(MQ.narrow);
     if (side && fab && scrim) {
       const isOpen = () => side.classList.contains("is-open");
       // 좁은 화면에서 닫힌 서랍은 키보드 포커스·읽기에서 뺀다(inert). 넓은 화면은 보통 사이드바.

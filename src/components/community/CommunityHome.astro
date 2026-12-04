@@ -132,6 +132,7 @@ const startTab = newsOpenId ? "news" : "feed";
   <NewsModal client:load openId={newsOpenId} syncUrl /> <CommunityModals client:load />{" "}
 </Base>{" "}
 <script>
+  import { MQ } from "../../lib/breakpoints";
   // 복원: 배포본 번들(압축)에서 되살린 스크립트 — 변수 이름은 압축 결과 그대로다.
   import { ORIALTER_FILTER_EVENT as g } from "../../lib/api";
   globalThis.process ??= {};
@@ -140,7 +141,7 @@ const startTab = newsOpenId ? "news" : "feed";
     r = document.querySelector(".cm-mtabs"),
     u = [...document.querySelectorAll(".cm-mtabs [data-mtab]")],
     n = u.map((e) => e.dataset.mtab),
-    h = window.matchMedia("(max-width: 860px)");
+    h = window.matchMedia(MQ.narrow);
   // k: 주소(#탭)를 바꿀지 — 글 주소로 들어와 시작 탭을 켤 때는 주소를 그대로 둔다(#b-블록 유지)
   function i(e, t = 0, c = !0, k = !0) {
     if (!a || !n.includes(e)) return;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MQ } from "../../lib/breakpoints";
   import { LEVEL } from "../../data/levels";
   import { ddayLabel } from "../../data/date-text";
   // 알림 모달(2026-12-02 '소식'에서 이름 바꿈) — 'jb:news-open' 이벤트로 열고, 글 + 소식 목록을 함께 보인다. syncUrl 이면 주소를 글 주소로 바꾼다.
@@ -94,7 +95,7 @@
       // 닫을 때 돌아갈 주소. 글 주소로 바로 들어왔거나 PC 의 #news 면 도생광장으로.
       returnUrl =
         (syncUrl && openId && next === openId) ||
-        (location.hash === "#news" && matchMedia("(min-width: 861px)").matches)
+        (location.hash === "#news" && matchMedia(MQ.wide).matches)
           ? `/community/${location.search}`
           : location.pathname + location.search + location.hash;
     open = true;
@@ -147,7 +148,7 @@
       })
       .catch(() => {});
     if (openId) show(openId, location.hash.startsWith("#b-") ? decodeURIComponent(location.hash.slice(3)) : null);
-    else if (syncUrl && location.hash === "#news" && matchMedia("(min-width: 861px)").matches) show(null);
+    else if (syncUrl && location.hash === "#news" && matchMedia(MQ.wide).matches) show(null);
     return () => window.removeEventListener(NEWS_OPEN_EVENT, onOpen);
   });
 </script>
