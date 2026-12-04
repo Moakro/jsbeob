@@ -249,6 +249,8 @@ export type Theme = {
   post: { id: string; board: string; title: string } | null;
   updated_at: string | null;
   href: string;
+  /** 법종교 테마 — 테마 안 공개 지도 장소가 모두 법종교 kind(API isInsideTheme, 장소 줄과 같은 기준). 장소 탭 목록(placeRecentGroups)에서만 뺀다 (2026-12-04) */
+  inside?: boolean;
 };
 export const listThemes = async (request: Request): Promise<Theme[]> =>
   (await contentGet("/api/content/themes", request))?.themes ?? [];

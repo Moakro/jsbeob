@@ -56,8 +56,11 @@ export const themeRow = (t: any): LibRow => ({
 /**
  * 장소 최근 등록순 목록 (2026-12-02 오너 결정) — 맨 위 지도 테마 줄, 그 아래 장소(최근 등록순, 번호 없음).
  * '장소' 탭 목록·'전체' 탭 장소 상자(limit 10)·장소 단독 페이지의 옆 목록·모바일 목록 시트(전부)가 같이 쓴다.
+ * 테마 줄은 법종교 밖만 — 법종교 테마(inside: 테마 장소가 모두 법종교 kind)는 뺀다(장소 줄과 같은 기준, 2026-12-04 오너 결정).
+ * 법종교 테마의 테마 틀·지도 칩·사이트맵은 그대로다.
  */
-export function placeRecentGroups(themes: any[], places: any[], limit = Infinity) {
+export function placeRecentGroups(allThemes: any[], places: any[], limit = Infinity) {
+  const themes = allThemes.filter((t) => !t.inside);
   const recent = [...places]
     .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
     .slice(0, limit)
