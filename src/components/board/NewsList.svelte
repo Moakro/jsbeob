@@ -4,12 +4,13 @@
 
 <script lang="ts">
   import { LEVEL } from "../../data/levels";
-  import { ddayLabel, periodEnded } from "../../data/date-text";
+  import { periodEnded } from "../../data/date-text";
   // 소식 목록(쪽 번호) — 공지(고정)·일정 표시. 고르면 onpick(id).
   // 복원(2026-11-01): 배포본 SSR(NewsRows 청크)·클라이언트(_astro/NewsList.*.js) 기준.
   import { onMount, untrack } from "svelte";
   import SubTabs from "../content/SubTabs.svelte";
-  import { api, boardBase, fmtPeriodFull, fmtPostDate, type MeUser, type PostSummary } from "../../lib/api";
+  import NewsRow from "./NewsRow.svelte";
+  import { api, boardBase, type MeUser, type PostSummary } from "../../lib/api";
   import { TURNSTILE_SITE_KEY } from "../../lib/turnstile";
 
   let {
@@ -140,24 +141,7 @@
   {:else}
     <ul class:dim={loading}>
       {#each rows as n, i (n.id)}
-        <li class:on={n.id === current} class:is-hidden={n.is_hidden} class:ended={ended[i]} class:split={i === splitAt}>
-          <button
-            type="button"
-            aria-current={n.id === current ? "true" : undefined}
-            onclick={() => onpick(n.id, n.period ? "schedule" : "news")}
-          >
-            {#if n.is_pinned}<span class="tag notice">공지</span>{/if}
-            {#if n.period}<span class="tag sched">{ddayLabel(n.period)}</span>{/if}
-            {#if !n.is_pinned && !n.period}<span class="tag">소식</span>{/if}
-            {#if n.is_hidden}<span class="hidden-tag">{n.is_pending ? "대기" : "숨겨짐"}</span>{/if}
-            <span class="t">{n.title}</span>
-            {#if n.period}
-              <small class="period">{fmtPeriodFull(n.period)}</small>
-            {:else}
-              <small>{fmtPostDate(n.created_at)}</small>
-            {/if}
-          </button>
-        </li>
+        <NewsRow {n} variant="list" on={n.id === current} split={i === splitAt} {onpick} />
       {/each}
     </ul>
     {#if pages > 1}
@@ -226,94 +210,6 @@
   ul.dim {
     opacity: 0.55;
   }
-  li + li {
-    border-top: 1px solid var(--color-rule);
-  }
-  /* 일정 탭: 임박한 일정과 끝난 일정 사이 구분선 하나 — 줄 구분선과 확실히 다르게 섹션 제목 아래 선(.section-head)과 같은 2px 진한 선 */
-  li.split {
-    border-top: 2px solid var(--color-ink);
-  }
-  li button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 46px;
-    padding: 8px 4px;
-    border: 0;
-    background: none;
-    font: inherit;
-    text-align: left;
-    color: var(--color-ink);
-    cursor: pointer;
-  }
-  li button:hover .t {
-    color: var(--color-primary);
-  }
-  li.on button {
-    background: var(--color-primary-bg);
-  }
-  li.on .t {
-    color: var(--color-primary);
-  }
-  .t {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
-    font-size: 1rem;
-  }
-  /* 배지: 메인 '공지·일정·소식'(NewsRows)과 같은 모양 — 둥근 테두리형, 바탕 없음 (2026-11-16) */
-  .tag {
-    flex: none;
-    font-size: 0.8rem;
-    line-height: 1.35;
-    padding: 0 7px;
-    border: 1px solid currentColor;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--color-primary);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .sched {
-    color: var(--color-secondary);
-  }
-  small {
-    flex: none;
-    color: var(--color-muted);
-    font-size: 0.88rem;
-  }
-  small.period {
-    color: var(--color-secondary);
-    font-weight: 700;
-  }
-  /* 끝난 일정 — 배지·제목·날짜를 흐린 글자색으로 (2026-12-02 오너) */
-  li.ended .sched,
-  li.ended:not(.on) .t,
-  li.ended small.period {
-    color: var(--color-muted);
-  }
-  /* 숨긴 글 — 오리알터 피드(OrialterFeed .post.is-hidden·.hidden-tag)와 같은 표시 (2026-11-28) */
-  .is-hidden {
-    opacity: 0.72;
-    outline: 2px dashed var(--color-rule);
-    outline-offset: -2px;
-  }
-  .hidden-tag {
-    flex: none;
-    display: inline-block;
-    padding: 0 7px;
-    border-radius: 999px;
-    background: var(--color-ink);
-    color: #fff;
-    font-size: 0.72rem;
-    font-weight: 700;
-    line-height: 18px;
-    vertical-align: 1px;
-  }
   .state {
     margin: 0;
     padding: 20px 0;
@@ -351,19 +247,5 @@
   .pg button:disabled:not(.on) {
     color: var(--color-faint);
     cursor: default;
-  }
-  /* 좁은 폭(모바일 소식 탭·좁은 팝업): 요일 붙은 날짜가 제목을 밀어내지 않게 날짜를 아랫줄로 (2026-11-27) */
-  @container (max-width: 520px) {
-    li button {
-      flex-wrap: wrap;
-      row-gap: 2px;
-    }
-    .t {
-      flex: 1 1 0;
-    }
-    small {
-      flex-basis: 100%;
-      padding-left: 2px;
-    }
   }
 </style>
