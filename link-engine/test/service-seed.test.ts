@@ -18,9 +18,9 @@ test("공용 작품은 shared, 60년사(scope=tenant)와 그 별칭은 jsbeob �
   assert.ok(r.aliases.some((a) => a.qualifier === "정영규" && a.alias === "cheonji"), "가르는 말");
 });
 
-test("마이그레이션에 운영 비밀값·실제 D1 id 가 없다", () => {
+test("마이그레이션에 운영 비밀값이 없다(D1 id 는 운영 link-engine-db, 2026-12-04)", () => {
   const toml = fs.readFileSync(new URL("../service/wrangler.toml", import.meta.url), "utf8");
-  assert.match(toml, /database_id = "00000000-0000-0000-0000-000000000000"/);
+  assert.match(toml, /database_id = "d9b50390-b231-4a10-a92a-9b75920e3366"/);
   for (const f of fs.readdirSync(new URL("../service/migrations/", import.meta.url)))
     assert.doesNotMatch(fs.readFileSync(new URL(`../service/migrations/${f}`, import.meta.url), "utf8"), /link_api_keys\s*\(key_hash[^)]*\)\s*VALUES/i, `${f} 에 키를 넣지 않는다`);
 });

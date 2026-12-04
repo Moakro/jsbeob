@@ -1,5 +1,5 @@
 # 자료 연결 엔진(가칭) 서비스 Worker — 설계 docs/design/link-engine.md 2.4, 3.8, 8장 P2.
-# 지금은 로컬 개발용이다. 운영 Worker·D1 은 아직 없다(오너 승인 뒤 만든다 — PR 본문 '운영 반영 순서').
+# 운영 Worker `link-engine`·D1 `link-engine-db` 는 2026-12-04 만들어졌다(workers_dev=false, service binding 전용).
 #   로컬: (저장소 최상위에서)
 #     npx wrangler d1 migrations apply link-engine-db --local -c link-engine/service/wrangler.toml
 #     npx wrangler dev -c link-engine/service/wrangler.toml --port 8890
@@ -12,8 +12,8 @@ workers_dev = false
 [[d1_databases]]
 binding = "LINK_DB"
 database_name = "link-engine-db"
-# 자리표시: 운영 D1 을 만들면(`npx wrangler d1 create link-engine-db`) 나온 id 로 바꾼다. 로컬 개발은 이 값 그대로 된다.
-database_id = "00000000-0000-0000-0000-000000000000"
+# 운영 D1 id. 로컬 개발(--local)은 이 id 이름의 로컬 sqlite 를 따로 쓰므로 운영과 섞이지 않는다.
+database_id = "d9b50390-b231-4a10-a92a-9b75920e3366"
 migrations_dir = "migrations"
 
 [observability]
