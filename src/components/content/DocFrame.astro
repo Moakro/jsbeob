@@ -3,10 +3,13 @@
 // 위쪽(slot "top": 탭 줄·미리보기 안내 등) + 가운데 본문(slot) + 옆 목록(SideList — 좁은 화면에서는 아래 막대 '목록' 시트·위치 표시)
 // + 이전·다음(DocPager — 아래 막대 ‹ ›) + 아래(slot "after": 다른 영상 등).
 // 옆 목록을 보일지는 한 규칙: 항목이 2개 이상이거나 지도 테마 화면. 이전·다음은 목록 순서(lib/page-list.ts pageNeighbors 등).
+// 옆 칸 = 목록(기본) | 상위 트리(slot "side" — 보관함 글). 어느 화면이 무엇을 쓰는지는 lib/page-list.ts '옆 칸' 표에 모았다.
+//   트리 화면도 좁은 화면 아래 막대 '목록' 시트는 같은 목록(side)으로 — 그 모델만 숨은 데이터로 남긴다.
 // side 항목: { key, title, hanja?, sub?, href, on?, draft?, group?, groupSub?, fold?, sep?, marker?, theme? } — 뜻은 page-list.ts
 import Base from "../../layouts/Base.astro";
 import DocPager from "./DocPager.astro";
 import SideList from "./SideList.astro";
+import { pageListModel, type SidePanel } from "../../lib/page-list";
 const {
   title,
   description = undefined,
@@ -22,7 +25,8 @@ const {
   next = null,
 } = Astro.props;
 const theme = themePoints?.length ? themePoints : null;
-const split = side.length > 1 || !!theme;
+const panel: SidePanel = Astro.slots.has("side") ? "tree" : "list";
+const split = panel === "tree" || side.length > 1 || !!theme;
 ---
 
 <Base title={title} description={description} tight>
@@ -32,7 +36,8 @@ const split = side.length > 1 || !!theme;
     <div class="doc-main">
       <slot />
     </div>
-    {split && (
+    {panel === "tree" && <slot name="side" />}
+    {panel === "list" && split && (
       <SideList
         label={sideLabel}
         items={side}
@@ -45,6 +50,9 @@ const split = side.length > 1 || !!theme;
       />
     )}
   </div>
+  {panel === "tree" && side.length > 0 && (
+    <div hidden data-page-list data-page-model={JSON.stringify(pageListModel({ label: sideLabel, items: side, draftLabel, pos }))}></div>
+  )}
   {(prev || next || split) && <DocPager prev={prev} next={next} />}
   <slot name="after" />
 </Base>
