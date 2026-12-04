@@ -100,11 +100,6 @@
     overflow-y: auto;
     background: var(--color-overlay);
     overscroll-behavior: contain;
-    /* 페이지(html)처럼 스크롤바가 폭을 차지하지 않게 — PC에서 모달 오른쪽만 15px 좁아지던 것 (2026-11-23) */
-    scrollbar-width: none;
-  }
-  .mf-back::-webkit-scrollbar {
-    display: none;
   }
   .mf {
     position: relative;

@@ -42,10 +42,6 @@
     display: flex;
     gap: 6px;
     overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .subtabs::-webkit-scrollbar {
-    display: none;
   }
   .subtabs a,
   .subtabs .off {
