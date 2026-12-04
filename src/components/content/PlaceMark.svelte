@@ -1,10 +1,10 @@
 <script lang="ts">
   // 장소 줄 표시 — 지도 마커와 같은 색·아이콘 (2026-12-02). 장소 탭(LibRows)·장소 옆 목록(SideList)·모바일 목록 시트(RefDrawer) 공용.
-  import { iconPath } from "../../lib/map-categories";
+  import { iconPath, isDocMarker } from "../../lib/map-categories";
   let { color, icon }: { color: string; icon: string } = $props();
 </script>
 
-<span class="mk" class:doc={icon === "doc"} style:background={color} aria-hidden="true">
+<span class="mk" class:doc={isDocMarker(icon)} style:background={color} aria-hidden="true">
   <svg viewBox="0 -960 960 960" width="16" height="16"><path d={iconPath(icon)} fill="currentColor"></path></svg>
 </span>
 

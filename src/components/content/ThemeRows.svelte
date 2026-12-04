@@ -7,6 +7,7 @@
   // current: 지금 장소 id — 그 줄을 강조(링크·버튼 모두). direct: 서랍 안 링크를 이동 확인 없이(모바일 목록 시트).
   // boxed: 테두리 있는 상자 안(옆 목록) — 상자 테두리와 겹치는 맨 위·맨 아래 선만 뺀다.
   import ThemeChip from "./ThemeChip.svelte";
+  import { isDocMarker } from "../../lib/map-categories";
   type Row = { id: string; name: string; color: string; icon: string; href?: string | null };
   type Head = { title: string; href?: string | null; on?: boolean; theme: { label: string; color: string } };
   let {
@@ -29,7 +30,7 @@
 </script>
 
 {#snippet mark(p: Row, i: number)}
-  <span class="mk" class:doc={p.icon === "doc"} style:background={p.color} aria-hidden="true">{i + 1}</span>
+  <span class="mk" class:doc={isDocMarker(p.icon)} style:background={p.color} aria-hidden="true">{i + 1}</span>
   <span class="t">{p.name}</span>
 {/snippet}
 

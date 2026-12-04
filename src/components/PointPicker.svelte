@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { adminApi } from "../lib/blocks";
   import { hasKakaoKey } from "../lib/kakao-maps";
-  import { iconPath } from "../lib/map-categories";
+  import { DOC_MARKER, iconPath, isDocMarker } from "../lib/map-categories";
   import PointLocationPicker from "./PointLocationPicker.svelte";
   import { focusInput } from "../lib/touch";
 
@@ -65,8 +65,8 @@
             name_hanja: p.name_hanja,
             lat: p.lat,
             lng: p.lng,
-            color: p.color ?? "#FFFFFF",
-            icon: p.icon ?? "doc",
+            color: p.color ?? DOC_MARKER.color,
+            icon: p.icon ?? DOC_MARKER.icon,
             status: p.status,
           }));
         else {
@@ -78,8 +78,8 @@
             name_hanja: p.name_hanja,
             lat: p.lat,
             lng: p.lng,
-            color: p.color ?? "#FFFFFF",
-            icon: p.icon ?? "doc",
+            color: p.color ?? DOC_MARKER.color,
+            icon: p.icon ?? DOC_MARKER.icon,
             status: "published",
           }));
         }
@@ -127,8 +127,8 @@
         name_hanja: it.name_hanja,
         lat: it.lat,
         lng: it.lng,
-        color: "#FFFFFF",
-        icon: "doc",
+        color: DOC_MARKER.color,
+        icon: DOC_MARKER.icon,
         status: it.status,
       });
     } catch (e) {
@@ -178,7 +178,7 @@
         {#each shown as p (p.id)}
           <li>
             <button type="button" onclick={() => onpick(p)}>
-              <span class="mk" class:is-doc={p.icon === "doc"} style:background={p.color}
+              <span class="mk" class:is-doc={isDocMarker(p.icon)} style:background={p.color}
                 ><svg viewBox="0 -960 960 960" width="12" height="12" aria-hidden="true"
                   ><path fill="currentColor" d={iconPath(p.icon)}></path></svg
                 ></span

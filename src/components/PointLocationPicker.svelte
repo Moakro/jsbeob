@@ -5,7 +5,7 @@
   import { onMount, tick } from "svelte";
   import { adminApi } from "../lib/blocks";
   import { loadKakaoMaps } from "../lib/kakao-maps";
-  import { MAP_HOME, markerForKind } from "../lib/map-categories";
+  import { MAP_HOME, markerForKind, markerStyle } from "../lib/map-categories";
   import KakaoMap from "./KakaoMap.svelte";
 
   let {
@@ -75,7 +75,7 @@
         name: p.name,
         name_hanja: p.name_hanja ?? undefined,
         kind: p.kind,
-        color: p.icon === "doc" ? undefined : p.color,
+        color: markerStyle(p).tint,
         icon: p.icon,
         coord: [p.lat, p.lng] as [number, number],
       })),

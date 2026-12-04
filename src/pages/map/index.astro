@@ -2,7 +2,7 @@
 import Base from "../../layouts/Base.astro";
 import { listMapPoints } from "../../lib/content";
 import KakaoMap from "../../components/KakaoMap.svelte";
-import { MAP_HOME } from "../../lib/map-categories";
+import { MAP_HOME, markerStyle } from "../../lib/map-categories";
 import { SHOW_AI_CHAT } from "../../data/site-nav";
 export const prerender = false;
 const { points, tags } = await listMapPoints(Astro.request);
@@ -14,7 +14,7 @@ const onMap = points.map((p) => ({
   name_hanja: p.name_hanja ?? void 0,
   coord: [p.lat, p.lng],
   kind: p.kind,
-  color: p.color && p.icon !== "doc" ? p.color : void 0,
+  color: markerStyle(p).tint,
   icon: p.icon,
   href: p.place?.href ?? "",
 }));

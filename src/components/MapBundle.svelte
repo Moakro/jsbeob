@@ -6,7 +6,7 @@
   // 복원(2026-11-01): 배포본 클라이언트(_astro/MapBundle.*.js) 기준.
   import { onMount, tick, type Component } from "svelte";
   import { hasKakaoKey, loadKakaoMaps } from "../lib/kakao-maps";
-  import { iconPath, MAP_HOME } from "../lib/map-categories";
+  import { DOC_MARKER, iconPath, MAP_HOME, markerStyle } from "../lib/map-categories";
 
   interface Place {
     id: string;
@@ -36,14 +36,14 @@
     const lat = Number(el.dataset.lat);
     const lng = Number(el.dataset.lng);
     if (!id || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-    const icon = el.dataset.icon || "doc";
+    const icon = el.dataset.icon || DOC_MARKER.icon;
     return {
       id,
       slug: id,
       name: el.dataset.name ?? "",
       name_hanja: el.dataset.hanja || undefined,
       coord: [lat, lng],
-      color: icon === "doc" ? undefined : el.dataset.color,
+      color: markerStyle({ icon, color: el.dataset.color }).tint,
       icon,
     };
   }
@@ -55,10 +55,11 @@
   function paintMarker(el: HTMLElement) {
     const mk = el.querySelector<HTMLElement>(".map-thumb-mk");
     if (!mk || mk.dataset.painted) return;
-    const icon = el.dataset.icon || "doc";
+    const icon = el.dataset.icon || DOC_MARKER.icon;
+    const ms = markerStyle({ icon, color: el.dataset.color });
     mk.dataset.painted = "1";
-    if (icon === "doc") mk.classList.add("is-doc");
-    mk.style.background = icon === "doc" ? "#fff" : (el.dataset.color ?? "#7A8592");
+    if (ms.doc) mk.classList.add("is-doc");
+    mk.style.background = ms.bg;
     mk.innerHTML = `<svg viewBox="0 -960 960 960" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="${iconPath(icon)}"/></svg>`;
   }
 
@@ -142,11 +143,12 @@
         }
         for (const p of pts) {
           const mk = document.createElement("div");
-          mk.className = `km-mk is-num${p.icon === "doc" ? " is-doc" : ""}`;
+          const ms = markerStyle(p);
+          mk.className = `km-mk is-num${ms.doc ? " is-doc" : ""}`;
           mk.title = p.name;
           const pin = document.createElement("span");
           pin.className = "km-pin";
-          pin.style.background = p.icon === "doc" ? "#fff" : p.color;
+          pin.style.background = ms.bg;
           pin.innerHTML = `<b class="km-num">${Number(p.n)}</b>`;
           mk.appendChild(pin);
           new kakao.maps.CustomOverlay({
@@ -220,7 +222,7 @@
           name_hanja: p.name_hanja ?? undefined,
           coord: [p.lat, p.lng],
           kind: p.kind,
-          color: p.icon === "doc" ? undefined : p.color,
+          color: markerStyle(p).tint,
           icon: p.icon,
           href: p.place?.href ?? "",
         }),
