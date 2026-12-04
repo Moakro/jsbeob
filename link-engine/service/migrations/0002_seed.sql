@@ -1,0 +1,46 @@
+-- 자료 연결 엔진 엔진 D1 시드 — 자동 생성(link-engine/service/src/seed.ts), 손으로 고치지 않는다.
+-- 공용 작품·판본·책 별칭(tenant='shared') + jsbeob 전용 작품(60년사). 위치 색인·글 조각은 사용처 보내기로 채운다.
+-- 여러 번 돌려도 같은 결과(INSERT OR REPLACE).
+INSERT OR IGNORE INTO link_tenants (tenant, name, config) VALUES ('shared', '공용 서재·사전', '{}');
+INSERT OR IGNORE INTO link_tenants (tenant, name, config) VALUES ('jsbeob', '증산법종교 누리집(jsbeob.com)', '{"share_backlinks":false}');
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('shared', 'daesoon', '대순전경', '6', '장.절', NULL, 0);
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('shared', 'hwaeundang', '화은당실기', '-', '장.절', NULL, 1);
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('shared', 'cheonji', '천지개벽경', '-', '편.장.절', NULL, 2);
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('shared', 'donggok', '동곡비서', '-', '장.절', NULL, 3);
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('shared', 'yonghwa', '용화전경', '-', '장.절', NULL, 4);
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('shared', 'gobuin', '고부인 신정기', '-', '장.절', NULL, 5);
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('shared', 'gongsagi', '증산천사공사기', '-', '장.절', NULL, 6);
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('shared', 'yuseo', '상제님 유서', '-', '장', NULL, 7);
+INSERT OR REPLACE INTO link_works (tenant, work, title, default_edition, numbering, meta, ord) VALUES ('jsbeob', 'bjg60', '증산법종교 60년사', '-', '장', NULL, 8);
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'daesoon', '6', '6판(1965) 체계', '대순전경', 'label');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'daesoon', '1', '초판(1929)', '대순전경 초판', 'label');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'hwaeundang', '-', '', '화은당실기', 'label');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'cheonji', '-', '', '천지개벽경', 'anchor');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'donggok', '-', '', '동곡비서', 'label');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'yonghwa', '-', '', '용화전경', 'label');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'gobuin', '-', '', '고부인 신정기', 'label');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'gongsagi', '-', '', '증산천사공사기', 'label');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('shared', 'yuseo', '-', '', '상제님 유서', 'chapter');
+INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES ('jsbeob', 'bjg60', '-', '', '증산법종교 60년사', 'chapter');
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '대순전경', 'work', 'daesoon', NULL, 1, NULL, 0);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '대순전경 초판', 'work', 'daesoon@1', NULL, 1, NULL, 1);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '초판 대순전경', 'work', 'daesoon@1', NULL, 1, NULL, 2);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '대순', 'work', 'daesoon', NULL, 1, '{"short":true}', 3);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '화은당실기', 'work', 'hwaeundang', NULL, 1, NULL, 4);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '화은당 실기', 'work', 'hwaeundang', NULL, 1, NULL, 5);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '실기', 'work', 'hwaeundang', NULL, 1, '{"short":true,"requires_prior":"hwaeundang"}', 6);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '천지개벽경', 'work', 'cheonji', NULL, 1, NULL, 7);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '개벽경', 'work', 'cheonji', NULL, 1, '{"short":true}', 8);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '동곡비서', 'work', 'donggok', NULL, 1, NULL, 9);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '용화전경', 'work', 'yonghwa', NULL, 1, NULL, 10);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '고부인 신정기', 'work', 'gobuin', NULL, 1, NULL, 11);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '고부인신정기', 'work', 'gobuin', NULL, 1, NULL, 12);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '증산천사공사기', 'work', 'gongsagi', NULL, 1, NULL, 13);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '공사기', 'work', 'gongsagi', NULL, 1, '{"short":true}', 14);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '상제님 유서', 'work', 'yuseo', NULL, 1, NULL, 15);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('jsbeob', '증산법종교 60년사', 'work', 'bjg60', NULL, 1, NULL, 16);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('jsbeob', '60년사', 'work', 'bjg60', NULL, 1, '{"short":true}', 17);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '전경', 'work', '', NULL, -1, '{"short":true,"note":"대순진리회 『전경』 — 대순전경으로 잇지 않음"}', 18);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '도전', 'work', '', NULL, -1, '{"short":true,"note":"증산도 『도전』 — 서재에 없음"}', 19);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', '증산도 도전', 'work', '', NULL, -1, '{"note":"증산도 『도전』 — 서재에 없음"}', 20);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES ('shared', 'cheonji', 'work', '', '정영규', -1, '{"note":"정영규 『천지개벽경』 — 서재의 천지개벽경과 다른 책(오너 결정 11: 서재에 넣지 않음)"}', 1000);

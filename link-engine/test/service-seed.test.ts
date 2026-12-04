@@ -1,0 +1,26 @@
+// 엔진 D1 시드(service/migrations/0002_seed.sql)가 core SEED 에서 만든 것과 같은지 — 서버 없이 돈다.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { test } from "node:test";
+import { seedRows, seedSql } from "../service/src/seed.ts";
+
+test("0002_seed.sql = seedSql(SEED) (손으로 고치지 않음 — 다시 만들기: service/scripts/seed-sql.ts)", () => {
+  const file = fs.readFileSync(new URL("../service/migrations/0002_seed.sql", import.meta.url), "utf8");
+  assert.equal(file, seedSql());
+});
+
+test("공용 작품은 shared, 60년사(scope=tenant)와 그 별칭은 jsbeob 전용", () => {
+  const r = seedRows();
+  assert.equal(r.works.find((w) => w.work === "bjg60")?.tenant, "jsbeob");
+  assert.equal(r.works.find((w) => w.work === "daesoon")?.tenant, "shared");
+  assert.deepEqual(new Set(r.aliases.filter((a) => a.target === "bjg60").map((a) => a.tenant)), new Set(["jsbeob"]));
+  assert.ok(r.aliases.some((a) => a.alias === "전경" && a.target === "" && a.weight < 0 && a.tenant === "shared"), "금지 별칭은 공용");
+  assert.ok(r.aliases.some((a) => a.qualifier === "정영규" && a.alias === "cheonji"), "가르는 말");
+});
+
+test("마이그레이션에 운영 비밀값·실제 D1 id 가 없다", () => {
+  const toml = fs.readFileSync(new URL("../service/wrangler.toml", import.meta.url), "utf8");
+  assert.match(toml, /database_id = "00000000-0000-0000-0000-000000000000"/);
+  for (const f of fs.readdirSync(new URL("../service/migrations/", import.meta.url)))
+    assert.doesNotMatch(fs.readFileSync(new URL(`../service/migrations/${f}`, import.meta.url), "utf8"), /link_api_keys\s*\(key_hash[^)]*\)\s*VALUES/i, `${f} 에 키를 넣지 않는다`);
+});

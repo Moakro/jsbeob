@@ -221,7 +221,7 @@ yonghwa@-:6              용화전경 6장
 |---|---|---|
 | 보내기 | `PUT /v1/sources/{key}` | `{title, url, visibility, updated_at, fragments:[{block, field, text}]}` — 해시가 같으면 무시, 다르면 대기열 |
 |  | `DELETE /v1/sources/{key}` | 출처 삭제(그 연결도 삭제) |
-|  | `PUT /v1/works/…/chapters/{ref}` | 서재 장 본문(절 라벨·문장 위치·글자) — 위치 색인·역방향 재검사(5.3) |
+|  | `PUT /v1/works/{work}/editions/{ed}/chapters/{ref}` | 서재 장 본문(`seq` 장 순서·절 라벨·문장 위치·글자) — 위치 색인·역방향 재검사(5.3). 공용 작품은 `shared` 권한 |
 |  | `PUT /v1/entities/{kind}/{id}` | 사용처 전용 장소·인물·용어 대상(이름·별칭·주소·좌표) |
 |  | `POST /v1/links/editor` | 편집진 연결(사람이 만든 연결) 한 출처 몫 통째로 바꾸기(3.7) |
 | 읽기 | `GET /v1/sources/{key}/links` | 화면 그리기용: 블록별 `{surface, occurrence, start, end, target:{type,id,title,url,anchor,anchor_end}, origin}` (auto·approved·editor) |
@@ -377,6 +377,8 @@ yonghwa@-:6              용화전경 6장
 - matcher 목록에 `wiki` 를 더한다(표 `CHECK` 에 포함): 경전 본문 위키 표시는 찾기가 아니라 '읽기'라 점수 1.0, 판정은 대상 풀이에서만.
 
 ### 3.8 엔진 D1 마이그레이션 초안 (적용 금지)
+
+> **P2(2026-12-04) 반영**: 이 초안은 `link-engine/service/migrations/0001_init.sql` 로 옮겨 다듬었고, 이제 그 파일이 기준이다. 달라진 점 — `link_works`·`link_aliases` 에 `ord`(사전 순서, 같은 길이 별칭의 우선순위), `link_aliases.meta`(short·requires_prior·note)와 가르는 말 행(`qualifier` 칸이 있는 행: alias=작품 키), `link_editions.book_title`·`numbering_source='chapter'`, `link_loci.chapter_title`·`ord` 와 기본키 `(tenant, chapter_ref, locus)`(장 단위 책은 한 장이 여러 글로 나뉨). 시드는 `0002_seed.sql`(core `SEED` 에서 생성). 키 권한에 `shared`(공용 서재 쓰기)를 더했다.
 
 엔진 전용 D1(`link-engine-db`, 가칭)의 표다. jsbeob D1 에는 만들지 않는다(2.9). 사용처 전용 표는 모두 `tenant` 가 맨 앞 칸이고, 공용 자료는 `tenant='shared'`. 사용처의 글·사용자 id 는 남의 DB 것이라 외래키를 걸지 않는다.
 
