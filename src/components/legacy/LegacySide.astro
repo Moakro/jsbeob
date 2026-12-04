@@ -3,6 +3,7 @@
 // groups: legacyGroups() 결과(게시판 › 분류), board·category: 지금 보는 게시판·분류(없으면 전체), q: 지금 검색어
 // 좁은 화면(860px 이하)에서는 오른쪽 서랍 — 화면 오른쪽 가장자리 탭(사이트 자료 서랍 탭과 같은 모양)으로 연다 (2026-11-14)
 import { legacyListHref, type LegacyGroup } from "../../lib/content";
+import DrawerCloseTab from "../DrawerCloseTab.svelte";
 // drawer=false: 좁은 화면 서랍(오른쪽 둥근 버튼)을 쓰지 않는다 — 글 보기는 아래 막대(RefDrawer)로 이동한다 (2026-12-02)
 const { groups = [], board = "", category = "", q = "", drawer = true } = Astro.props as {
   groups: LegacyGroup[];
@@ -37,7 +38,6 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
 <aside class:list={["legacy-side", { "no-drawer": !drawer }]} id="legacy-side" aria-label="옛 홈페이지 보관함 찾기·분류">
   <header class="ls-head">
     <strong>찾기 · 분류</strong>
-    <button type="button" class="ls-close" aria-label="찾기·분류 닫기" title="닫기" data-legacy-side-close>›</button>
   </header>
   <section class="lib-sec">
     <h2>찾기</h2>
@@ -81,6 +81,12 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
       })}
     </ul>
   </section>
+  {/* 닫기 — 사이트 모든 옆 서랍과 같은 오른쪽 가운데 반원 버튼(DrawerCloseTab, 2026-12-04 오너). 좁은 화면 서랍에서만 */}
+  {drawer && (
+    <span class="ls-x">
+      <DrawerCloseTab label="찾기·분류 닫기" data-legacy-side-close />
+    </span>
+  )}
 </aside>
 
 <script>
@@ -101,7 +107,7 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
         fab.setAttribute("aria-expanded", String(v));
         document.documentElement.style.overflow = v ? "hidden" : "";
         syncInert(); // 포커스를 옮기기 전에 inert 를 먼저 풀어야 한다
-        if (v) side.querySelector<HTMLButtonElement>(".ls-close")?.focus({ preventScroll: true });
+        if (v) side.querySelector<HTMLButtonElement>(".ls-x button")?.focus({ preventScroll: true });
         else if (restoreFocus) fab.focus({ preventScroll: true });
       };
       fab.addEventListener("click", () => setOpen(true));
@@ -121,7 +127,8 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
   }
   .ls-fab,
   .ls-scrim,
-  .ls-head {
+  .ls-head,
+  .ls-x {
     display: none;
   }
   /* 본문 옆에 놓일 때만 스크롤해도 위에 붙어 있게(sticky) */
@@ -194,16 +201,12 @@ const scope = [boardName, category].filter(Boolean).join(" › ");
       border-bottom: 1px solid var(--color-rule);
       background: inherit;
     }
-    .ls-close {
-      width: 36px;
-      height: 36px;
-      border: 1px solid var(--color-rule);
-      border-radius: 50%;
-      background: var(--color-surface);
-      color: var(--color-ink);
-      font-size: 1.4rem;
-      line-height: 1;
-      cursor: pointer;
+    /* 서랍 자체가 스크롤되므로 닫기는 화면 기준으로 고정 — 열린 서랍은 오른쪽 끝에 붙어 있어 서랍 오른쪽 가운데와 같다 */
+    .legacy-side.is-open .ls-x {
+      display: contents;
+    }
+    .ls-x :global(.dct) {
+      position: fixed;
     }
     .legacy-side .lib-sec + .lib-sec {
       margin-top: 12px;

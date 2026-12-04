@@ -3,6 +3,7 @@
   // 지금은 준비 중 안내만 답한다. 모바일은 빈 입력일 때 보내기 버튼이 음성 입력이 된다.
   // 복원(2026-11-01): 배포본 SSR(Base 청크)·클라이언트(_astro/AiChatDrawer.*.js) 기준.
   import { onMount, tick } from "svelte";
+  import DrawerCloseTab from "./DrawerCloseTab.svelte";
   import { canUseVoice, startVoice } from "../lib/speech";
 
   const SPARK =
@@ -188,9 +189,6 @@
       ><svg viewBox="0 -960 960 960"><path d={SPARK}></path></svg></span
     >
     <h2>AI 대화</h2>
-    <button type="button" class="ai-close" aria-label="닫기" onclick={hide}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
-    </button>
   </header>
   {#if user === undefined}
     <div class="ai-gate"><p class="dim">확인 중…</p></div>
@@ -254,6 +252,8 @@
       </form>
     </div>
   {/if}
+  <!-- 닫기 — 사이트 모든 옆 서랍과 같은 오른쪽 가운데 반원 버튼(DrawerCloseTab, 2026-12-04 오너) -->
+  <DrawerCloseTab label="AI 대화 닫기" onclick={hide} />
 </div>
 
 <style>
@@ -314,29 +314,6 @@
     width: 20px;
     height: 20px;
     fill: #e0a91b;
-  }
-  .ai-close {
-    margin-left: auto;
-    width: 36px;
-    height: 36px;
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--color-muted);
-    cursor: pointer;
-  }
-  .ai-close:hover {
-    background: var(--color-surface-2);
-  }
-  .ai-close svg {
-    width: 20px;
-    height: 20px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
   }
   .ai-log {
     flex: 1;
