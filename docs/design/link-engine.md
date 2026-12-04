@@ -1,6 +1,6 @@
-# 자료 연결 엔진 (가칭) — 설계
+# 모악아카이브 — 자동화 아카이브 엔진 설계
 
-- 상태: **설계 확정판 1** (2026-12-04 — 초안 PR #104 머지 뒤, 오너 결정 16개 확정·이름은 미정, 독립 서비스·다중 사용처 구조 반영) — 코드·DB·운영 변경 없음. 이 문서의 SQL 은 **초안이며 적용하지 않는다**(`jsbeob-api/migrations/` 에 넣지 않은 이유: 넣으면 `pnpm db:local:migrate` 가 자동 적용한다).
+- 상태: **설계 확정판 1** (2026-12-04 — 초안 PR #104 머지 뒤, 오너 결정 17개 확정(이름 포함), 독립 서비스·다중 사용처 구조 반영) — 코드·DB·운영 변경 없음. 이 문서의 SQL 은 **초안이며 적용하지 않는다**(`jsbeob-api/migrations/` 에 넣지 않은 이유: 넣으면 `pnpm db:local:migrate` 가 자동 적용한다).
 - 입력: 1단계 인용 조사(`~/.orca/bots/zec/memory/drafts/cite-links/보고서.md`·`candidates.json`, 2026-12-04), 대순전경 판본 조사(`drafts/daesoon-판본-조사.md`, 2026-12-01), 현재 코드(`jsbeob-api/blocks.ts`·`content.ts`, `src/components/RefDrawer.svelte`, `src/components/admin/`), 운영 D1 SELECT(2026-12-04).
 - 오너 결정(전제):
   1. **확실한 연결**(장·절 번호와 인용 글자가 모두 맞음)은 **자동 연결**, 애매한 것만 사이트 관리 화면 안 **'연결 대기'**(개수 배지, 화면 안에서 승인·거절)에 올린다. **거절은 기억**해 다시 제안하지 않는다.
@@ -8,7 +8,7 @@
   3. 연결은 **본문을 고치지 않고 별도 연결 데이터**로 저장하고, 화면이 그것을 읽어 그린다 → 되돌리기 쉽고, 역방향 조회('이 구절을 인용한 자료')가 된다.
 - 배경: 2027년 민족종교협의회(민종협)가 민족종교 자료 아카이브를 시작한다. 오너가 jsbooks.wiki 를 그 웹서비스 모델로 제안했다. jsbeob 에서 엔진을 먼저 확실히 만들고, **jsbooks.wiki·민종협 아카이브가 같은 엔진을 쓰게** 한다.
 - 오너 추가 요구(2026-12-04): "제대로 만들면 활용할 게 많다." **모악로 앱(Flutter, `Moakro/moakro`) 도서 탭**에 바로 적용하고, 엔진을 **임대(다른 기관에 빌려주기)** 로도 쓴다 → 엔진은 jsbeob 안 모듈이 아니라 **처음부터 여러 사용처가 API 로 쓰는 독립 서비스**로 설계한다(2.4~2.9). 첫 구현은 jsbeob 에서 시작하되 떼어 내기 쉬운 경계로(2.9).
-- 이름: 엔진 이름은 **미정**이라 이 문서에서는 '자료 연결 엔진(가칭)', 폴더·서비스 이름은 `link-engine`(가칭)으로 쓴다(열린 질문 O1).
+- 이름: 엔진·서비스 이름은 **모악아카이브**(2026-12-04 오너 확정, 결정 12). 내부 식별자(Worker `link-engine`, D1 `link-engine-db`, 폴더 `link-engine/`, 서비스 바인딩 `LINK_ENGINE`, 비밀값 `LINK_ENGINE_KEY`)는 **바꾸지 않는다** — 운영 리소스 이름 변경은 위험하고 필요 없으며, 바꾸려면 오너가 따로 정한다.
 
 ## 한눈에
 
@@ -91,7 +91,7 @@ flowchart LR
 ### 2.1 층 나누기
 
 ```
-link-engine/                    ← (가칭) jsbeob 저장소 안 독립 폴더. 밖(jsbeob-api/·src/)을 import 하지 않는다
+link-engine/                    ← 모악아카이브 엔진. jsbeob 저장소 안 독립 폴더. 밖(jsbeob-api/·src/)을 import 하지 않는다
   core/                         ← 순수 TypeScript(Workers·Node 둘 다 돔), DB 모름
     normalize.ts                글자 정규화(4.2)
     similarity.ts               덮음 비율·n-gram 유사도
@@ -109,7 +109,7 @@ link-engine/                    ← (가칭) jsbeob 저장소 안 독립 폴더.
     export/jsonld.ts            내보내기 형식(7장)
     fixtures/                   1단계 89건 = 회귀 시험 자료
   service/                      ← 엔진 서비스 Worker(이름·D1 모두 jsbeob 과 별개, 2.4)
-    wrangler.toml               Worker `link-engine`(가칭), D1 `link-engine-db`(가칭), cron
+    wrangler.toml               Worker `link-engine`, D1 `link-engine-db`, cron
     migrations/                 3.8 의 표(사용처 칸 포함)
     src/api/                    엔진 API v1(2.7): 받기·읽기·검토·내보내기·사용량
     src/auth.ts                 API 키·권한·사용처 확인(2.5)
@@ -182,7 +182,8 @@ yonghwa@-:6              용화전경 6장
 → **위치 색인 `link_loci`** 가 `locus → (장 글 id, 절 블록 id, 문장 위치 목록)` 을 들고 있어, 책마다 다른 위치 표시 규칙을 엔진이 몰라도 된다. 색인은 사용처(지금은 jsbeob 서재)가 장 본문을 엔진에 보낼 때(또는 심야 실행 첫머리에) 절 블록 라벨(`N절`)과 문장 위치에서 만든다. 라벨이 없거나 규칙이 다른 책은 `link_editions.numbering` 에 '라벨에서 읽기 / anchor 에서 읽기' 를 적는다.
 
 ### 2.4 독립 서비스 구조
-- 엔진은 **별도 Cloudflare Worker `link-engine`(가칭) + 별도 D1 `link-engine-db`(가칭)** 로 돈다. jsbeob D1 에는 엔진 표를 만들지 않는다 → 나중에 떼어 낼 때 데이터를 옮길 일이 없다.
+- 엔진은 **별도 Cloudflare Worker `link-engine` + 별도 D1 `link-engine-db`** 로 돈다. jsbeob D1 에는 엔진 표를 만들지 않는다 → 나중에 떼어 낼 때 데이터를 옮길 일이 없다.
+- 주소 안: 서비스 **archive.moakro.com**(사업 주체 모악로닷컴, 도메인은 오너가 다시 등록 예정 — 아직 미등록), 엔진 API **api.moakro.com**. 내부 식별자(`link-engine`·`link-engine-db`·`LINK_ENGINE`·`LINK_ENGINE_KEY`)는 이름이 정해져도 그대로 둔다(1장 '이름').
 - 엔진이 아는 것은 **사용처가 보내 준 글자 조각**과 **공용·사용처 서재 본문**뿐이다. 사용처 DB 를 직접 읽지 않는다(임대 고객 DB 는 읽을 수도 없다). 그래서 흐름은 '보내기(push)' 다:
   1. 사용처가 글을 저장하면 그 글의 조각(블록 id·필드·글자, 제목·주소·공개 여부)을 `PUT /v1/sources/{key}` 로 보낸다 → 엔진 대기열.
   2. 심야 cron 이 대기열을 사용처별 예산으로 처리해 연결을 만든다.
@@ -266,7 +267,7 @@ yonghwa@-:6              용화전경 6장
   2. 엔진 데이터는 처음부터 **엔진 전용 D1**(`link-engine-db`)에만 있다. jsbeob D1 에는 엔진 표가 없다.
   3. jsbeob 은 엔진을 **API(service binding)로만** 부른다. jsbeob 코드가 엔진 표를 SQL 로 직접 읽는 일은 없다.
   4. 엔진 Worker 는 처음부터 `tenant` 칸·API 키·사용량 기록을 갖는다(사용처가 jsbeob 하나여도).
-- 이 네 가지를 지키면 '떼어 내기' = `link-engine/` 폴더를 새 저장소 `Moakro/link-engine`(가칭, 비공개)로 옮기고 배포 명령 위치만 바꾸는 일이다(데이터 이동 없음).
+- 이 네 가지를 지키면 '떼어 내기' = `link-engine/` 폴더를 새 저장소 `Moakro/link-engine`(이름은 그때 정함, 비공개)로 옮기고 배포 명령 위치만 바꾸는 일이다(데이터 이동 없음).
 - **저장소를 떼는 시점**: 두 번째 사용처(모악로 도서 탭 또는 jsbooks.wiki)를 붙이는 PR 직전. 그 전에 떼면 두 저장소를 오가며 고치는 비용만 는다.
 
 ---
@@ -380,10 +381,10 @@ yonghwa@-:6              용화전경 6장
 
 > **P2(2026-12-04) 반영**: 이 초안은 `link-engine/service/migrations/0001_init.sql` 로 옮겨 다듬었고, 이제 그 파일이 기준이다. 달라진 점 — `link_works`·`link_aliases` 에 `ord`(사전 순서, 같은 길이 별칭의 우선순위), `link_aliases.meta`(short·requires_prior·note)와 가르는 말 행(`qualifier` 칸이 있는 행: alias=작품 키), `link_editions.book_title`·`numbering_source='chapter'`, `link_loci.chapter_title`·`ord` 와 기본키 `(tenant, chapter_ref, locus)`(장 단위 책은 한 장이 여러 글로 나뉨). 시드는 `0002_seed.sql`(core `SEED` 에서 생성). 키 권한에 `shared`(공용 서재 쓰기)를 더했다.
 
-엔진 전용 D1(`link-engine-db`, 가칭)의 표다. jsbeob D1 에는 만들지 않는다(2.9). 사용처 전용 표는 모두 `tenant` 가 맨 앞 칸이고, 공용 자료는 `tenant='shared'`. 사용처의 글·사용자 id 는 남의 DB 것이라 외래키를 걸지 않는다.
+엔진 전용 D1(`link-engine-db`)의 표다. jsbeob D1 에는 만들지 않는다(2.9). 사용처 전용 표는 모두 `tenant` 가 맨 앞 칸이고, 공용 자료는 `tenant='shared'`. 사용처의 글·사용자 id 는 남의 DB 것이라 외래키를 걸지 않는다.
 
 ```sql
--- 자료 연결 엔진(가칭) 엔진 D1 초안 (2026-12-04) — 적용 금지. P2 에서 link-engine/service/migrations/ 로 옮겨 다듬는다.
+-- 모악아카이브 엔진 D1 초안 (2026-12-04) — 적용 금지. P2 에서 link-engine/service/migrations/ 로 옮겨 다듬는다.
 -- 사용처·키·사용량
 CREATE TABLE IF NOT EXISTS link_tenants (
   tenant     TEXT PRIMARY KEY,                     -- 'shared'(공용), 'jsbeob', 'moakro', 'jsbooks' …
@@ -815,7 +816,7 @@ P1~P5 는 jsbeob 저장소에서(오너 지시), 경계는 처음부터 서비�
 | **P5** | jsbeob | 관리 '연결 대기' 탭(6.3: 대기·자동 연결·통계 보기, 배지) + jsbeob 중계 API | API·사이트 배포 | 승인·거절, 거절한 지문이 다음 실행에 다시 안 나옴, 360px·PC 스크린샷 |
 | **P6** | jsbeob | 장소·인물·용어 matcher(4.7, 글마다 첫 언급만), 사전 = P1b 분류(오너 확인분) + jsbeob 장소·인물 보내기 | 엔진·API 배포 | 위키 표시가 있는 절에서 표시를 지우고 돌려 같은 대상을 찾는지(재현율), 지도 장소 29·장소 15 이름 |
 | **P7** | jsbeob | 내보내기 JSON-LD·CSV·`works.json`(관리자만, 7장) + 사용량 보고 | 엔진·API 배포 | JSON-LD expand 검사, 비공개 글 빠짐, 다른 사용처 자료 안 섞임 |
-| **P8** | 새 저장소 | **엔진 저장소 분리**: `link-engine/` → `Moakro/link-engine`(가칭). 데이터 이동 없음(이미 엔진 D1), jsbeob 은 클라이언트만 남김 | 배포 위치만 바뀜 | 분리 전후 같은 API 응답 |
+| **P8** | 새 저장소 | **엔진 저장소 분리**: `link-engine/` → `Moakro/link-engine`(이름은 그때 정함). 데이터 이동 없음(이미 엔진 D1), jsbeob 은 클라이언트만 남김 | 배포 위치만 바뀜 | 분리 전후 같은 API 응답 |
 | **P9** | moakro | **모악로 도서 탭 연결**(2.8, 담당 Zio): `moakro` 사용처·키, 지명 사전·교정 보내기, 장 주석 API 로 `marks` 대체, 장소 인용 구절을 엔진 역링크로 | 모악로 api 배포(모악로 쪽 승인) | 모악로 지금 지명 표시와 엔진 결과 비교(같은 구절·같은 지명), 앱 위젯 시험 |
 | **P10** | link-engine | 대순전경 초판 ↔ 6판 대조표(본문 대조 제안) + A3 판정 — 오너 결정 9 '나중' | 엔진 배포 | 판본 조사의 알려진 6판 위치 40여 곳 |
 | **P11** | jsbeob | 옛 글 보관함(`legacy_posts`) 보내기 — 오너 결정 8 '엔진 안정 뒤' | API 배포 | 255편 중 표본 |
@@ -865,6 +866,7 @@ P1~P5 는 jsbeob 저장소에서(오너 지시), 경계는 처음부터 서비�
 | 9 | 대순전경 판본 대조 | **나중**, 서재 판 표기는 Item 192 에서 따로 | 3.4, P10 |
 | 10 | 내보내기 | 처음엔 **관리자만**, 공개 범위는 민종협 논의 때 | 7.2 |
 | 11 | 정영규 『천지개벽경』 | **서재에 안 넣음**(그 인용은 계속 못 찾음) | 3.3, 5.3 |
+| 12 | 엔진 이름 | **모악아카이브**(2026-12-04 확정). 내부 식별자 `link-engine` 등은 그대로 | 머리말, 2.4 |
 | 13 | 심야 실행 | **02:00~04:40 KST**(20분마다) | 5.1 |
 | 14 | 실적 통계 | **관리 화면에만** | 5.7, 6.3 |
 | 15 | 연결 대기 위치·꼬리표 | 기존 관리 화면 안 탭('신고' 옆), 애매함 꼬리표 유지 | 6.3 |
@@ -875,7 +877,7 @@ P1~P5 는 jsbeob 저장소에서(오너 지시), 경계는 처음부터 서비�
 ### 남은 열린 질문
 | # | 질문 | 제안 |
 |---|---|---|
-| O1 | **엔진 이름**(결정 12, 미정) — 서비스·폴더 이름, 식별자 접두, 민종협 제안 때 부를 이름 | 정해지면 문서의 '(가칭)'·`link-engine` 을 바꾼다. 식별자(`daesoon@6:1.7`)에는 이름이 들어가지 않아 영향 없음 |
+| ~~O1~~ | ~~엔진 이름~~ — **해결**(2026-12-04, 결정 12: 모악아카이브) | 문서의 임시 이름 표현 정리. 내부 식별자 `link-engine` 은 그대로, 식별자(`daesoon@6:1.7`)에는 이름이 들어가지 않아 영향 없음 |
 | O2 | 내보내기 공개 범위·라이선스 | 민종협 논의 때(결정 10) |
 | O3 | 임대 고객용 관리 화면(연결 대기·통계)을 엔진이 따로 갖출지 | 첫 임대 고객이 생길 때. 그 전에는 API 만 |
 | O4 | 공용 원문 중 임대 사용처에 본문까지 내줄 책(`share_ok`)·요금제 | 민종협·임대 논의 때 |

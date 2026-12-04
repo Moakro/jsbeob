@@ -1,4 +1,4 @@
-// 자료 연결 엔진(가칭) core 의 자료 모양. 설계: docs/design/link-engine.md 1.4 용어, 3.2 연결 표.
+// 모악아카이브(자동화 아카이브 엔진) core 의 자료 모양. 설계: docs/design/link-engine.md 1.4 용어, 3.2 연결 표.
 // core 는 DB·화면을 모른다. 사용처가 보낸 글 조각과 서재 색인(ports.ts)만 받는다.
 
 /** 사용처가 보내는 글 조각 하나(2.7 `PUT /v1/sources/{key}` 의 fragments). */

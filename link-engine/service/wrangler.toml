@@ -1,9 +1,9 @@
-# 자료 연결 엔진(가칭) 서비스 Worker — 설계 docs/design/link-engine.md 2.4, 3.8, 8장 P2.
+# 모악아카이브(자동화 아카이브 엔진) 서비스 Worker — 설계 docs/design/link-engine.md 2.4, 3.8, 8장 P2.
 # 운영 Worker `link-engine`·D1 `link-engine-db` 는 2026-12-04 만들어졌다(workers_dev=false, service binding 전용).
 #   로컬: (저장소 최상위에서)
 #     npx wrangler d1 migrations apply link-engine-db --local -c link-engine/service/wrangler.toml
 #     npx wrangler dev -c link-engine/service/wrangler.toml --port 8890
-# 이름(link-engine, link-engine-db)은 가칭(열린 질문 O1) — 정해지면 바꾼다.
+# 서비스 이름은 모악아카이브(2026-12-04 확정). 내부 식별자(link-engine, link-engine-db)는 바꾸지 않는다.
 name = "link-engine"
 main = "src/index.ts"
 compatibility_date = "2026-04-01"
