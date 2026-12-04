@@ -12,6 +12,7 @@
   import ThemeChip from "./content/ThemeChip.svelte";
   import PlaceMark from "./content/PlaceMark.svelte";
   import DrawerCloseTab from "./DrawerCloseTab.svelte";
+  import VolumeHead from "./content/VolumeHead.svelte";
 
   interface Ref {
     kind: string;
@@ -40,6 +41,8 @@
       href: string;
       on: boolean;
       group: string;
+      /** 권 제목 줄의 간지·연도(SideList data-group-sub) */
+      groupSub: string;
       draft: string;
       sep: boolean;
       mk: { color: string; icon: string } | null;
@@ -834,6 +837,7 @@
         href: a.getAttribute("href") ?? "",
         on: a.classList.contains("on"),
         group: a.dataset.group ?? "",
+        groupSub: a.dataset.groupSub ?? "",
         draft: a.dataset.draft ?? "",
         sep: a.dataset.sep !== undefined,
         mk: a.dataset.mkIcon ? { color: a.dataset.mkColor ?? "", icon: a.dataset.mkIcon } : null,
@@ -1125,7 +1129,7 @@
               {#if pageFold}
                 <li class="grp fold">
                   <button type="button" aria-expanded={!!foldOpen[it.group]} onclick={() => (foldOpen[it.group] = !foldOpen[it.group])}>
-                    <span>{it.group}</span>
+                    <VolumeHead title={it.group} sub={it.groupSub} />
                     <svg class="fchev" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"
                       ><path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
                       ></path></svg
