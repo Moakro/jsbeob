@@ -18,6 +18,7 @@
     themePoints = [],
     themeCurrent = null,
     themeChip = null,
+    themeHead = null,
   }: {
     id: string;
     board: string;
@@ -29,6 +30,8 @@
     themeCurrent?: string | null;
     /** 테마 소개·테마 안 글 화면: 제목 앞 지도 테마 칩(ThemeChip — 지도 서랍 머리의 테마 버튼과 같은 것) */
     themeChip?: { label: string; color: string; href: string } | null;
+    /** 테마 목록 맨 위 테마 줄(ThemeRows head) — 자료실 테마 틀의 모든 쪽에 같이 */
+    themeHead?: { title: string; href?: string | null; on?: boolean; theme: { label: string; color: string } } | null;
   } = $props();
   const meta = BOARDS[board];
 
@@ -325,10 +328,8 @@
     {/if}
 
     {#if themePoints.length}
-      <!-- 넓은 화면(>860px)은 오른쪽 옆 목록이 같은 번호 줄이라 숨기고, 좁은 화면(옆 목록 없음)에서만 보인다 (2026-12-02) -->
-      <div class="theme-rows-narrow">
-        <ThemeRows points={themePoints} current={themeCurrent} />
-      </div>
+      <!-- 테마 쪽 본문 바로 아래 같은 테마 목록 — PC·휴대폰 모두(옆 목록과 함께, 2026-12-04 오너) -->
+      <ThemeRows points={themePoints} current={themeCurrent} head={themeHead} />
     {/if}
 
     {#if series && series.items.length}
@@ -368,11 +369,6 @@
 {/if}
 
 <style>
-  @media (min-width: 861px) {
-    .theme-rows-narrow {
-      display: none;
-    }
-  }
   .lock {
     display: inline-block;
     padding: 1px 8px;

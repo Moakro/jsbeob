@@ -1114,19 +1114,9 @@
       <div class="sd-body sd-pagelist">
         {#if pageTheme}
           <!-- 지도 테마 안 화면: 옆 목록·지도 시트 첫 쪽과 같은 번호 줄 -->
+          <!-- 지도 테마 안 화면: 테마 머리 줄 + 번호 줄 — 옆 목록·본문 아래·지도 서랍과 같은 ThemeRows -->
           <div class="pl-theme" aria-label={pageListLabel}>
-            {#if pageTheme.head}
-              <!-- 번호 줄 위 테마 줄 — 옆 목록과 같은 줄(테마 칩 + 소개 글 제목) -->
-              <ul class="pl-head">
-                <li>
-                  <a href={pageTheme.head.href} data-direct="" aria-current={pageTheme.head.on ? "page" : undefined} class:on={pageTheme.head.on}>
-                    <ThemeChip label={pageTheme.head.theme.label} color={pageTheme.head.theme.color} />
-                    <span class="t">{pageTheme.head.title}</span>
-                  </a>
-                </li>
-              </ul>
-            {/if}
-            <ThemeRows points={pageTheme.points} current={pageTheme.current} direct />
+            <ThemeRows points={pageTheme.points} current={pageTheme.current} head={pageTheme.head} direct boxed />
           </div>
         {:else}
         <ul aria-label={pageListLabel}>
@@ -1272,9 +1262,16 @@
               {#if t.card.hero}<img class="sd-hero" src={t.card.hero.url} alt={t.card.hero.alt ?? ""} />{/if}
               {#if t.card.summary}<p class="sd-summary">{t.card.summary}</p>{/if}
               <div class="prose sd-content">{@html t.card.body_html}</div>
-              {#if t.card.kind === "theme" && theme}
-                <!-- 테마 장소 목록 — 번호 = 지도 마커 번호 (테마 소개 글 페이지와 같은 컴포넌트) -->
-                <ThemeRows points={theme.points} onpick={(i) => goTo(i + 1)} />
+              {#if theme && inThemePage}
+                <!-- 테마의 모든 쪽(첫 쪽·장소 쪽) 본문 바로 아래 같은 테마 목록 — 자료실 테마 틀과 같은 ThemeRows (2026-12-04 오너).
+                     줄을 누르면 그 쪽으로(서랍 안), 머리 줄은 첫 쪽. 아래 ‹ ● › 넘김은 그대로 -->
+                <ThemeRows
+                  points={theme.points}
+                  head={{ title: tabs[0]?.card?.title ?? theme.name, on: active === 0, theme: { label: theme.name, color: theme.color } }}
+                  current={active > 0 ? (theme.points[active - 1]?.id ?? null) : null}
+                  onpick={(i) => goTo(i + 1)}
+                  onhead={() => goTo(0)}
+                />
               {/if}
               {#if t.backlinks && t.backlinks.length}
                 <section class="sd-back-links">
@@ -1395,21 +1392,6 @@
     min-height: 46px;
     padding: 0 12px;
     color: var(--color-ink);
-  }
-  .pl-head {
-    border-bottom: 1px solid var(--color-rule);
-  }
-  .pl-theme :global(.th-rows) {
-    margin: 0;
-    border-top: 0;
-  }
-  .pl-theme :global(.th-rows li:last-child) {
-    border-bottom: 0;
-  }
-  .pl-theme :global(.th-rows a),
-  .pl-theme :global(.th-rows .row) {
-    min-height: 46px;
-    padding: 6px 12px 6px 9px;
   }
   .sd-pagelist a .t {
     flex: none;
