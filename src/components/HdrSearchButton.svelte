@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 헤더 검색 아이콘 버튼(로고 옆 돋보기) — 사이트 검색(HeroSearch header)과 지도 페이지 휴대폰 헤더(MapSearchToggle)가 함께 쓴다 (2026-12-04)
+  // 헤더 검색 아이콘 버튼(로고 옆 돋보기) — 사이트 검색(HeroSearch header)이 쓴다 (2026-12-04)
   import type { HTMLButtonAttributes } from "svelte/elements";
   let {
     on = false,

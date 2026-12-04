@@ -21,6 +21,7 @@
   import { blurOnTouch } from "../lib/touch";
   import { loadKakaoMaps } from "../lib/kakao-maps";
   import { iconPath, DOC_MARKER, BRAND_COLOR, MARKER_DEFAULT } from "../lib/map-categories";
+  import MapSearchButton from "./MapSearchButton.svelte";
 
   type DisplayPlace = {
     id?: string;
@@ -1017,9 +1018,7 @@
                 <svg viewBox="0 -960 960 960" aria-hidden="true"><path d={ICON.close}></path></svg>
               </button>
             {/if}
-            <button type="submit" class="km-s-go" aria-label="검색">
-              <svg viewBox="0 -960 960 960" aria-hidden="true"><path d={ICON.search}></path></svg>
-            </button>
+            <MapSearchButton type="submit" aria-label="검색" />
           </form>
           {#if resultsOpen}
             <div class="km-results" role="region" aria-label="지도 검색 결과">
@@ -1308,8 +1307,7 @@
   .km-sform input::-webkit-search-cancel-button {
     display: none;
   }
-  .km-s-clear,
-  .km-s-go {
+  .km-s-clear {
     flex: none;
     display: grid;
     place-items: center;
@@ -1332,24 +1330,7 @@
     height: 18px;
     fill: currentColor;
   }
-  .km-s-go {
-    width: 36px;
-    height: 36px;
-    background: #ffffff24;
-    color: #fff;
-    transition: background-color 0.15s;
-  }
-  .km-s-go:hover,
-  .km-s-go:active {
-    background: #ffffff3d;
-  }
-  .km-s-go svg {
-    width: 20px;
-    height: 20px;
-    fill: currentColor;
-  }
   .km-s-clear:focus-visible,
-  .km-s-go:focus-visible,
   .km-ai:focus-visible,
   .km-results button:focus-visible {
     outline: 2px solid var(--color-primary, #a8352a);
