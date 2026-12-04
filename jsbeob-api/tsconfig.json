@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["*.ts", "../src/data/branches.ts"]
+  "include": ["*.ts", "link/*.ts", "../src/data/branches.ts"]
 }

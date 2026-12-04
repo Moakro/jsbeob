@@ -41,7 +41,12 @@ pnpm test:content  # 소식·공지·일정(권한, 일정 블록→events, 공�
 pnpm test:link     # 자료 연결 엔진(link-engine/) 시험 — 띄워 둔 서버 필요 없음. core(1단계 89건 회귀·파서·판정·import 경계) +
                    # 엔진 서비스(P2): 시험이 직접 로컬 wrangler dev 를 빈 포트·임시 D1(link-engine/service/.wrangler/test-state)로 띄워
                    # 사용처 분리·키 권한·사용량·dry-run=P1 을 보고 끝나면 내린다. 서비스 쪽만 빼려면 LINK_SERVICE_TEST=0
-pnpm link:migrate:local / pnpm link:dev -- --port <포트>   # 엔진 Worker 를 손으로 띄울 때(로컬 엔진 D1). 운영 엔진 Worker·D1 은 아직 없음
+pnpm link:setup:local   # 로컬 엔진 D1 준비(스키마·시드 + 로컬 jsbeob 키). pnpm dev 가 엔진 Worker 도 띄운다(포트 = API+2000, LINK_ENGINE=0 이면 안 띄움)
+                        # .dev.vars 에 LINK_ENGINE_KEY(로컬 가짜 키, .dev.vars.example) 가 있어야 API 가 엔진을 부른다. 없거나 엔진이 꺼져도 사이트는 연결 없이 정상
+pnpm test:link-site     # 엔진 연결부(jsbeob-api/link/) 시험 — pnpm dev(엔진 포함)를 띄운 상태에서. 전체 보내기·1단계 사람 대조 SQL·서랍/범위 강조(헤드리스 Chrome PC·360)·
+                        # 역링크·content_refs = 엔진 editor 연결. 엔진 끔 시험은 LINK_ENGINE=0 pnpm dev(API 캐시 .wrangler/state/v3/cache 비우고) 뒤 -- --engine-off
+                        # pnpm dev(엔진 포함)가 떠 있는 동안 pnpm test:link 를 돌리면 엔진 dev 번들이 깨질 수 있다 → 끝나면 pnpm dev 를 다시 띄운다
+pnpm link:migrate:local / pnpm link:dev -- --port <포트>   # 엔진 Worker 를 손으로 띄울 때(로컬 엔진 D1). 운영 엔진 Worker `link-engine`·D1 `link-engine-db` 는 2026-12-04 생성(service binding 전용)
 pnpm test:library-sync  # 공용 자료실 → 사진 창고 동기화 시험 — pnpm dev:api 를 띄운 상태에서(.dev.vars 에 LIBRARY_SYNC_TOKEN 필요)
 pnpm library:sync       # 자료실 동기화 미리보기(--dry 기본). 실제 반영은 --apply, 운영 대상(--api https://jsbeob.com)은 오너 확인 뒤에만
                         # 범위: 기본 scripts/library-sync.config.json include(증산-·전북). --only <패턴>(여러 번), --all

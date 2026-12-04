@@ -73,6 +73,20 @@ curl -H "Authorization: Bearer <키>" http://localhost:8890/v1/whoami
 
 권한: `ingest`·`read`·`review`(P5)·`export`(P7)·`admin` + `shared`(공용 서재 쓰기 — 오너가 정한 사용처 키에만).
 
+## jsbeob 연결부(P3) — `jsbeob-api/link/`
+
+```
+client.ts     엔진 부르기(service binding LINK_ENGINE + 비밀값 LINK_ENGINE_KEY). 실패·없음 → null(사이트는 연결 없이), 화면 읽기는 300ms·Cache API 5분
+fragments.ts  블록 → 출처 조각 / 서재 장 본문 / 편집진 연결(content_refs 와 같은 목록 + 위키 표시 중 사이트 대상으로 풀리는 것)
+sync.ts       보내기: 저장 때(syncAfterSave, waitUntil) · 한국 01:40 cron(지난 이틀 바뀐 글) · 관리자 전체 보내기
+render.ts     화면 감싸기(6.2): 인용 상자 출처와 같은 <a class="ref-drawer">, 범위는 data-drawer-anchor-end
+admin.ts      POST /api/admin/link-engine/push {offset, limit, since?} · GET /api/admin/link-engine/status (운영자)
+```
+
+- 편집진 연결 대상: 글 `page article:<id>`(tgt_chapter = 그 글 id → 서랍 카드), 장소·게시글·지도 장소 `page <종류>:<id>`. 역링크(`/api/content/backlinks`)는 글이면 `targets/chapter/<id>`, 나머지는 `targets/page/<종류>:<id>` 를 content_refs 와 합친다(공개 여부는 jsbeob DB 로 다시 확인).
+- 1단계 사람 대조분: `service/sql/stage1-human.sql`(`scripts/stage1-human.ts` 가 만듦, 시험 `stage1-human.test.ts`) — 엔진 D1 에 human/approved 39행.
+- 로컬 키: `service/dev/local-jsbeob-key.sql`(공개된 가짜 키의 해시, `pnpm link:setup:local`). 운영 D1 에 넣지 않는다.
+
 ## 경계(2.9)
 
 - `link-engine/` 은 `jsbeob-api/`·`src/` 를 import 하지 않는다(시험 `boundary.test.ts`).

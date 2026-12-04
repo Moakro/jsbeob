@@ -4,7 +4,10 @@
 import { BOARD_LABEL, OFFICIAL_AUTHOR, PRIVATE_BOARDS_SQL, getBoard } from "./boards";
 import { isArticleCategory } from "./library";
 import { formatPhone } from "../src/lib/phone";
-import { THEME_KEY_SQL, themeHref, BlockError, DOC_MARKER, MEMBER_KEY_RE, allMediaIds, blocksForEditor, blocksFromLegacy, imageItems, loadRenderCtx, loadTargetBlocks, normalizeBlocks, parseStoredBlocks, plainFromBlocks, pointStyles, markerSpan, REF_KINDS, refHref, refsOf, renderBlocks, resolveBlocks, s, stripWiki } from "./blocks";
+import { attachEngineLinks } from "./link/render";
+import { srcKey, targetBacklinks } from "./link/client";
+import { syncAfterSave } from "./link/sync";
+import { THEME_KEY_SQL, themeHref, BlockError, DOC_MARKER, MEMBER_KEY_RE, allMediaIds, blocksForEditor, blocksFromLegacy, imageItems, loadArticleRefs, loadRenderCtx, loadTargetBlocks, normalizeBlocks, parseStoredBlocks, plainFromBlocks, pointStyles, markerSpan, REF_KINDS, refHref, refsOf, renderBlocks, resolveBlocks, s, stripWiki } from "./blocks";
 
 const ARTICLE_KINDS = {
   about: ["person", "doctrine", "history", "org", "branches", "anthem", "directions", "overview"],
@@ -80,8 +83,10 @@ export function siteHosts(env, req) {
 function blocksOfRow(r) {
   return parseStoredBlocks(r.body_blocks) ?? blocksFromLegacy(r.body_md);
 }
-export async function renderRowBlocks(env, blocks) {
+/** key(출처 키 'article:<id>' 등)를 주면 자료 연결 엔진의 연결을 본문에 감싸 그린다(설계 6.2) — 엔진이 실패하면 연결 없이 */
+export async function renderRowBlocks(env, blocks, key = null) {
   const rctx = await loadRenderCtx(env.DB, blocks, (k) => mediaUrl(env, k));
+  if (key) await attachEngineLinks(env, rctx, key, (ids) => loadArticleRefs(env.DB, rctx, ids));
   return { html: renderBlocks(blocks, rctx), rctx };
 }
 async function routeContent(req, env, path, ctx) {
@@ -325,7 +330,7 @@ async function publicGetArticle(req, env, ctx, section, slug) {
   const chapters = await loadChapters(env, book?.id ?? r.id, vis);
   const media = await loadMediaMap(env, imgIds(r), true);
   const gallery = await loadGallery(env, "article", r.id, true);
-  const { html } = await renderRowBlocks(env, blocksOfRow(r));
+  const { html } = await renderRowBlocks(env, blocksOfRow(r), srcKey("article", r.id));
   return json({
     article: {
       ...shapeArticle(r, media),
@@ -444,7 +449,7 @@ async function publicGetPlace(req, env, ctx, slug) {
   const [r] = await withPointCoords(env, [found], vis === "preview");
   const media = await loadMediaMap(env, imgIds(r), true);
   const gallery = await loadGallery(env, "place", r.id, true);
-  const { html } = await renderRowBlocks(env, blocksOfRow(r));
+  const { html } = await renderRowBlocks(env, blocksOfRow(r), srcKey("place", r.id));
   return json({
     place: {
       ...shapePlace(r, media),
@@ -1233,6 +1238,8 @@ async function adminSave(req, env, ctx, type, id, uid) {
   stmts.push(...refIndexStmts(env, type, itemId, blocks));
   stmts.push(...tagStmts);
   await env.DB.batch(stmts);
+  // 자료 연결 엔진에 보내기(설계 5.2-1) — 응답을 기다리지 않는다. 엔진이 꺼져 있으면 아무것도 안 함
+  syncAfterSave(env, type, itemId);
   const item = await loadFull(env, type, itemId);
   return json({ item }, existing ? 200 : 201);
 }
@@ -1252,6 +1259,7 @@ async function adminDelete(env, type, id, uid) {
     env.DB.prepare("DELETE FROM tag_links WHERE owner_type=? AND owner_id=?").bind(type, id),
     env.DB.prepare(`DELETE FROM ${table} WHERE id=?`).bind(id)
   ]);
+  syncAfterSave(env, type, id);
   return json({ ok: true });
 }
 async function adminOrderChapters(req, env, bookId) {
@@ -1635,22 +1643,35 @@ async function publicBacklinks(req, env) {
   const kind = url.searchParams.get("kind") ?? "";
   const id = url.searchParams.get("id") ?? "";
   if (!["article", "place", "post", "point"].includes(kind) || !id) return json({ error: "invalid" }, 400);
-  const rs = await env.DB.prepare(
-    `SELECT r.from_type, r.from_id, r.block_id,
+  const cols = `r.from_type, r.from_id, r.block_id,
             a.section AS a_section, a.kind AS a_kind, a.slug AS a_slug, a.title AS a_title, a.status AS a_status,
             (SELECT bk.slug FROM articles bk WHERE bk.id = a.parent_id) AS a_book_slug,
             p.kind AS p_kind, p.slug AS p_slug, p.name AS p_name, p.status AS p_status,
-            po.board AS po_board, po.category AS po_category, po.title AS po_title, po.status AS po_status
-       FROM content_refs r
-       LEFT JOIN articles a ON r.from_type='article' AND a.id=r.from_id
+            po.board AS po_board, po.category AS po_category, po.title AS po_title, po.status AS po_status`;
+  const joins = `LEFT JOIN articles a ON r.from_type='article' AND a.id=r.from_id
        LEFT JOIN places p ON r.from_type='place' AND p.id=r.from_id
-       LEFT JOIN posts po ON r.from_type='post' AND po.id=r.from_id AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})
-      WHERE r.to_type=? AND r.to_id=?
-      LIMIT 200`
-  ).bind(kind, id).all();
+       LEFT JOIN posts po ON r.from_type='post' AND po.id=r.from_id AND po.is_private = 0 AND po.board NOT IN (${PRIVATE_BOARDS_SQL})`;
+  const rs = await env.DB.prepare(`SELECT ${cols} FROM content_refs r ${joins} WHERE r.to_type=? AND r.to_id=? LIMIT 200`).bind(kind, id).all();
+  // 자료 연결 엔진의 역링크(편집진 연결 + 엔진·사람 승인 인용, 설계 6.2) — 글은 그 글을 장으로 가리키는 것 전부, 나머지는 그 대상.
+  // 엔진이 실패하면 지금처럼 content_refs 만. 공개 여부는 엔진 값을 믿지 않고 jsbeob DB 에서 다시 본다(아래 status·is_private 조건)
+  const eng = await targetBacklinks(env, kind === "article" ? "chapter" : "page", kind === "article" ? id : `${kind}:${id}`);
+  let engRows = [];
+  if (eng?.length) {
+    const refs = eng
+      .map((x) => ({ t: x.src_key.slice(0, x.src_key.indexOf(":")), i: x.src_key.slice(x.src_key.indexOf(":") + 1), b: x.block ?? "" }))
+      .filter((x) => ["article", "place", "post"].includes(x.t) && !(x.t === kind && x.i === id))
+      .slice(0, 200);
+    if (refs.length) {
+      const er = await env.DB.prepare(
+        `WITH r(from_type, from_id, block_id) AS (SELECT json_extract(value, '$.t'), json_extract(value, '$.i'), json_extract(value, '$.b') FROM json_each(?))
+         SELECT ${cols} FROM r ${joins}`
+      ).bind(JSON.stringify(refs)).all();
+      engRows = er.results ?? [];
+    }
+  }
   const seen = new Set();
   const items = [];
-  for (const r of rs.results ?? []) {
+  for (const r of [...rs.results ?? [], ...engRows]) {
     const k = `${r.from_type}:${r.from_id}`;
     if (seen.has(k)) continue;
     if (r.from_type === "article" && r.a_status === "published") {
@@ -1677,7 +1698,7 @@ async function publicCard(req, env, ctx) {
     ).bind(id).first();
     if (!r) return json({ error: "not found" }, 404);
     const media = await loadMediaMap(env, imgIds(r), true);
-    const { html } = await renderRowBlocks(env, blocksOfRow(r));
+    const { html } = await renderRowBlocks(env, blocksOfRow(r), srcKey("article", r.id));
     return json({
       card: {
         kind,
@@ -1698,7 +1719,7 @@ async function publicCard(req, env, ctx) {
     const r = await env.DB.prepare(`SELECT * FROM places WHERE id=? AND ${visSql(vis)}`).bind(id).first();
     if (!r) return json({ error: "not found" }, 404);
     const media = await loadMediaMap(env, imgIds(r), true);
-    const { html } = await renderRowBlocks(env, blocksOfRow(r));
+    const { html } = await renderRowBlocks(env, blocksOfRow(r), srcKey("place", r.id));
     return json({
       card: {
         kind,
@@ -1727,7 +1748,7 @@ async function publicCard(req, env, ctx) {
       if (pr) {
         const media = await loadMediaMap(env, imgIds(pr), true);
         hero = pick(media, pr.thumb_media_id);
-        html = (await renderRowBlocks(env, blocksOfRow(pr))).html;
+        html = (await renderRowBlocks(env, blocksOfRow(pr), srcKey("place", pr.id))).html;
         href = pt.place.href;
         summary = summary ?? pr.summary;
       }
@@ -1788,7 +1809,7 @@ async function postCard(env, id) {
   ).bind(id).first();
   if (!r) return null;
   const stored = parseStoredBlocks(r.body_blocks);
-  const html = stored ? (await renderRowBlocks(env, stored)).html : r.body_html;
+  const html = stored ? (await renderRowBlocks(env, stored, srcKey("post", r.id))).html : r.body_html;
   // 공식 콘텐츠 게시판은 글쓴이를 JSBeob 로
   if ((await getBoard(env.DB, r.board))?.options?.official) r.author = OFFICIAL_AUTHOR;
   return {

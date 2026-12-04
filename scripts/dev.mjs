@@ -58,6 +58,17 @@ process.on("SIGTERM", () => shutdown(0));
 
 console.log(`[dev] 사이트 http://localhost:${ports.site} · API http://localhost:${ports.api}` + (ports.isolated ? " (이 폴더 전용 레지스트리)" : ""));
 
+// 자료 연결 엔진(가칭) Worker — API 가 service binding LINK_ENGINE 으로 부른다(같은 레지스트리). 포트 = API+2000.
+// 로컬 엔진 D1 준비: pnpm link:setup:local (스키마·시드·로컬 키). 끄고 띄우려면 LINK_ENGINE=0 (엔진 없이도 사이트는 정상)
+if (mode !== "site" && process.env.LINK_ENGINE !== "0") {
+  const enginePort = ports.api + 2000;
+  if (await portInUse(enginePort)) console.log(`[engine] ${enginePort} 이 이미 사용 중 — 엔진은 띄우지 않는다.`);
+  else {
+    const args = ["dev", "-c", "link-engine/service/wrangler.toml", "--port", String(enginePort)];
+    if (ports.isolated) args.push("--inspector-port", String(ports.api + 3000));
+    run("engine", "35", bin("wrangler"), args, root);
+  }
+}
 if (mode !== "site") {
   if (mode === "both" && (await portInUse(ports.api))) {
     console.log(`[api] ${ports.api} 이 이미 사용 중 — 떠 있는 API 를 그대로 쓴다.`);
