@@ -181,7 +181,7 @@ yonghwa@-:6              용화전경 6장
 | 칸 | 뜻 |
 |---|---|
 | `id` | 연결 id(짧은 무작위) |
-| `matcher` | `cite`·`place`·`person`·`term` |
+| `matcher` | `cite`·`wiki`(경전 본문 위키 표시, 3.8)·`place`·`person`·`term` |
 | `src_type`·`src_id` | 출처 자료 |
 | `src_block` | 블록 id(블록 없는 옛 글은 `''`) |
 | `src_field` | `text`(문단 글자)·`source`(인용 상자 출처 줄)·`quote`(인용문 전체)·`note`(주석 문단) |
@@ -194,7 +194,7 @@ yonghwa@-:6              용화전경 6장
 | `score` | 0~1 |
 | `evidence` | JSON 근거: 파싱 결과(책·편·장·절, 책을 어디서 이었나), 덮음 비율, 같은 책 최근접 절과 점수, 판본 대조 사용 여부, 엔진 버전 |
 | `ambiguity` | 애매함 분류 코드(4.5), 대기일 때만 |
-| `origin` | `engine`(자동) / `human`(관리 화면에서 사람이 고르거나 승인) / `editor`(편집 화면·위키링크로 만든 것을 옮겨 담을 때) |
+| `origin` | `engine`(자동) / `human`(관리 화면에서 사람이 고르거나 승인) / `editor`(편집 화면 블록 표시·위키 표시에서 옮겨 담은 것, 3.8). 우선순위 editor > human > engine |
 | `status` | `auto` 자동 연결 / `pending` 대기 / `approved` 승인 / `rejected` 거절 / `unresolved` 못 찾음 / `stale` 본문이 바뀌어 글자를 못 찾음(재검사 대기) / `reverted` 실행 단위 되돌림 |
 | `mention_key` | `matcher|src|block|field|정규화 글자|occurrence` 해시 — 한 언급 |
 | `fingerprint` | `matcher|src|block|field|정규화 글자|대상` 해시 — **거절 기억** 키(occurrence 를 빼서 글자 앞뒤가 바뀌어도 유지) |
@@ -228,11 +228,41 @@ yonghwa@-:6              용화전경 6장
 ### 3.6 기존 표와의 관계
 | 기존 표 | 지금 하는 일 | 계획 |
 |---|---|---|
-| `content_refs` (79행) | 편집 화면 저장 때 블록의 `ref`/`source_ref`/지도 장소를 색인. 역링크(`/api/content/backlinks`)·지도 장소 사용 확인(삭제 막기)에 쓰임. 기본키가 블록당 1행 | **그대로 둔다**(편집진이 건 연결의 원본). 역링크·내보내기는 `content_refs ∪ links(auto, approved)` 를 합쳐 읽는다. 엔진은 `source_ref` 가 이미 있는 인용 상자는 새로 잇지 않고 **검증만** 한다(번호·글자가 어긋나면 대기 `A7`). 나중에 하나로 합칠지는 엔진이 안정된 뒤 따로 정한다 |
+| `content_refs` (79행: 글 49·장소 17·지도 장소 13) | 편집 화면 저장 때 블록의 `ref`/`source_ref`/지도 장소를 색인. 역링크(`/api/content/backlinks`)·지도 장소 사용 확인(삭제 막기)·검색 제목 보강에 쓰임. 기본키가 블록당 1행 | **`links` 로 대체**(3.8): P2 에서 두 표에 함께 쓰고(병행), P3 에서 읽는 곳을 `links` 로 옮긴 뒤, P4 에서 `content_refs` 를 지운다. 엔진은 편집진 연결이 있는 언급을 새로 잇지 않고 **검증만** 한다(어긋나면 대기 `A7`) |
 | `verse_links` (0행) | 2026-11-14 '경전 문장 → 다른 자료' 관련링크용으로 표만 만듦. 코드 사용처 없음 | `links` 가 같은 일을 더 넓게 한다(출처 = 경전 장 글의 절 블록, `origin='editor'` 로 jsbooks 위키링크). **P2 마이그레이션에서 지운다**(운영 0행 확인: 2026-12-04, 적용 직전 다시 확인) |
 | `tag_links` (43행) | 태그(테마) 안 장소·글 묶음과 순서·이름 덮어쓰기 — 사람이 고르는 '소속' | **그대로 둔다**(언급이 아니라 편성). 2단계 장소 matcher 는 `tag_links.label`(테마 안 이름)을 장소 별칭 사전에 더한다. '이 장소를 언급한 자료'는 `links` 에서 나온다 |
 
-### 3.7 D1 마이그레이션 초안 (적용 금지)
+### 3.8 기존 연결 흡수 — '사람이 만든 연결'로 이관
+
+지금 사이트의 연결은 모두 **글 데이터 안에 직접 박혀** 있다(운영 SELECT, 2026-12-04):
+
+| 기존 연결 | 어디에 | 규모 | 만든 방법 |
+|---|---|---|---|
+| ① 인용 상자 출처 `source_ref {kind,id,anchor}` | 출처 글 `body_blocks` | 도서 18건(1단계 이전 13 + 2026-12-04 SQL 5), 주문 20건 | 편집 화면, 일부 운영 SQL |
+| ② 경전 본문 위키 표시 `[[대상]]`·`[[대상\|별칭]]` | 서재 장 글 절 문장 | **2,409개, 장 글 119개**(화은당실기·천지개벽경·동곡비서), 화면 이름 220종 | jsbooks 에서 가져옴. 지금은 `wikiText` 가 `span.wikiref`(초록 글자)로만 그림 — 연결 아님 |
+| ③ 지도·장소·글 참조 블록(`point`, `ref`) | 출처 글 `body_blocks` | 지도 장소 13, 글·장소 참조 | 편집 화면 |
+
+**이관 원칙**
+1. 기존 연결은 지우지 않고 **연결 표에 `origin='editor'`, `status='approved'` 로 옮겨 담는다**(편집진이 손으로 건 것 = 사람이 만든 연결).
+2. **우선순위: `editor` > `human`(대기 화면 승인) > `engine`(자동).** 같은 언급(같은 블록·필드·글자)에 편집진 연결이 있으면 엔진은 후보를 만들지 않고 검증만 하며, 다르면 대기 A7 로 올린다(편집진 연결을 엔진이 바꾸지 않는다).
+3. 블록 안 표시(`source_ref`, `point`, `ref`)는 **편집 화면의 입력 방법으로 그대로 둔다**(편집진은 지금처럼 고른다). 대신 저장할 때 연결 표가 함께 갱신되는 **파생 색인**이 된다 — 지금 `refIndexStmts` 가 `content_refs` 를 다시 쓰는 자리에서 `links` 의 그 글 `origin='editor'` 행을 다시 쓴다. 화면·역링크·내보내기는 연결 표만 읽는다.
+4. 2026-12-04 운영 SQL 로 넣은 인용 상자 5건처럼 **엔진 일을 사람이 SQL 로 대신한 것**도 블록에 남아 있으므로 ①과 같이 `editor` 로 옮긴다. 블록에서 `source_ref` 를 빼서 연결 표에만 두는 '완전 분리'는 편집 화면 변경이 필요하므로 오너 결정 Q16 으로 남긴다.
+
+**`content_refs` 와의 관계 — 대체(병행 기간을 거쳐)**
+| 단계 | 쓰기 | 읽기 |
+|---|---|---|
+| P2 | 저장 경로가 `content_refs` 와 `links(origin='editor')` **둘 다** 쓴다. 이관 SQL 이 기존 79행 + 블록 표시를 `links` 로 한 번 옮긴다 | `content_refs` (그대로) |
+| P3 | 둘 다 | 역링크·지도 장소 사용 확인(`usersOfPoint`, branch.ts)·검색 제목 보강(`refTitles`)·서랍을 **`links` 로 바꾼다**. 두 표 결과가 같은지 시험으로 확인 |
+| P4 | `links` 만 | `links` 만. `content_refs` 는 지운다(필요하면 같은 이름의 VIEW 로 한동안 남김) |
+
+**위키 표시 `[[ ]]` → 인물·장소·용어 연결의 씨앗**
+- 화면 이름 상위: 인물 `대선생` 149·`최수운`·`차경석`·`전명숙`·`최익현`·`김형렬`·`박공우`·`진묵`·`공자`, 장소 `구릿골` 90·`대흥리`·`금산사`·`고부`/`古阜`·`원평`·`모악산`·`백암리`, 용어 `선천`/`先天`·`후천`/`后天`·`천지대공사`/`天地大公事`·`천지대신문`·`해원`/`解寃`·`상생`·`시천주`·`태을주`/`太乙呪`, 해 `기유년`·`무신년`.
+- 이관: 표시 하나 = `matcher='wiki'` 언급 하나(출처 = 장 글·절 블록·`src_field='text'`, `surface` = 화면 이름). 대상 이름이 사이트 대상 하나로 바로 풀리면(장소 `places`·`map_points` 이름, 인물 소개 글 제목) `origin='editor', status='approved'` 연결. 풀리지 않으면 `unresolved` 로 두고 대상은 이름 그대로 기억한다(대상 페이지가 생기면 재시도 — 5.3).
+- 사전 씨앗: `[[대상|별칭]]` 쌍과 한글·한자 쌍(`선천`↔`先天`)에서 **별칭 사전 초안**을 만든다(220종 → 사람 분류: 인물/장소/용어/해·연도/연결 안 함). 이 분류를 오너가 한 번 확인하면(Q7) `link_aliases(kind='person'|'place'|'term')` 가 되어, 2단계 matcher 가 **표시가 없는 다른 글**(대순전경·소개 글 등)에서 같은 이름을 찾는다.
+- 화면: 풀린 위키 표시는 `span.wikiref` 대신 다른 연결과 같은 `ref-drawer` 링크로(초록 글자 → 링크 모양은 지금 글자 연결과 같게), 안 풀린 것은 지금처럼 `span.wikiref`. jsbooks.wiki 도 같은 표시를 쓰므로 이 이관 규칙이 그대로 jsbooks 적용 규칙이 된다.
+- matcher 목록에 `wiki` 를 더한다(표 `CHECK` 에 포함): 경전 본문 위키 표시는 찾기가 아니라 '읽기'라 점수 1.0, 판정은 대상 풀이에서만.
+
+### 3.9 D1 마이그레이션 초안 (적용 금지)
 
 ```sql
 -- 자료 연결 엔진 (초안, 2026-12-04) — 적용 금지. P2 에서 migrations/ 로 옮겨 다듬는다.
@@ -287,7 +317,7 @@ CREATE TABLE IF NOT EXISTS link_edition_map (
 );
 CREATE TABLE IF NOT EXISTS links (
   id             TEXT PRIMARY KEY,
-  matcher        TEXT NOT NULL CHECK (matcher IN ('cite','place','person','term')),
+  matcher        TEXT NOT NULL CHECK (matcher IN ('cite','wiki','place','person','term')),
   src_type       TEXT NOT NULL CHECK (src_type IN ('article','place','post','legacy')),
   src_id         TEXT NOT NULL,                   -- legacy 는 'board:cid'
   src_block      TEXT NOT NULL DEFAULT '',
@@ -431,7 +461,7 @@ CREATE TABLE IF NOT EXISTS link_lock (
 3. 대조표 행 중 `approved` 만 자동 판정 근거로, `proposed` 는 대기 근거로만 쓴다.
 
 ### 4.7 장소·인물·용어 (2단계, 같은 틀)
-- 사전: 장소 = `places`·`map_points` 이름·한자 이름·`tag_links.label`(테마 안 이름)·`link_aliases(kind='place')`, 인물 = 소개 인물 글(`articles kind=person`, `meta.aliases`), 용어 = 오너가 정할 용어집(`link_aliases kind='term'`, Q7).
+- 사전: 장소 = `places`·`map_points` 이름·한자 이름·`tag_links.label`(테마 안 이름)·`link_aliases(kind='place')`, 인물 = 소개 인물 글(`articles kind=person`, `meta.aliases`), 용어 = 오너가 정할 용어집(`link_aliases kind='term'`, Q7). **씨앗은 경전 본문 위키 표시 2,409개·220종**(3.8) — 편집진이 이미 '여기는 인물·장소·용어'라고 표시해 둔 것이라 사전의 출발점이자 시험 정답지가 된다.
 - 확실함: 사전 별칭이 **대상 하나로만** 풀리고, 글자 경계가 맞을 때(앞뒤가 한글 낱말 일부가 아님, 조사는 허용). 동명 장소·인물(같은 이름 둘 이상)·짧은 이름(2글자 이하)은 대기.
 - 한 글에서 **첫 언급만** 잇는지 모두 잇는지는 오너 결정 Q7(경전 인용은 모두).
 - 자기 자신 페이지(금산사 글 안의 '금산사')는 잇지 않는다.
@@ -509,7 +539,7 @@ CREATE TABLE IF NOT EXISTS link_lock (
 |---|---|---|
 | 범위 강조 | `7장 22~26절` → 문장 여러 개 | `data-drawer-anchor-end` 속성 추가, `showAnchor` 가 첫~끝 `.vs` 를 모두 `.is-cited`, 첫 문장으로 내려감 |
 | '등장' 목록 이름 | RefDrawer 의 `el.closest(".blk-quote") ? "인용" : "링크"` 가 글 문단 인용을 '링크'로 표시 | 경전 위치(`data-drawer-anchor`)가 있으면 '인용' |
-| 역링크 합치기 | '이 자료를 인용한 곳'에 엔진 연결이 안 보임 | `publicBacklinks` 가 `content_refs ∪ links(auto,approved, tgt_article=?)` — 같은 글은 한 번(지금처럼) |
+| 역링크 합치기 | '이 자료를 인용한 곳'에 엔진 연결이 안 보임 | `publicBacklinks` 를 `links(auto·approved, editor 포함, tgt_article=?)` 로(3.8 대체 계획) — 같은 글은 한 번(지금처럼) |
 | 화면 캐시 | 5.6 | API 에 KV 바인딩 |
 
 - **'이 구절을 인용한 자료'(절 단위 역방향)**: 데이터(`links.tgt_id = locus`)는 생긴다. 화면은 지금 있는 서랍 역링크 목록에 합쳐 보이는 것까지만 하고, 서재 본문 절 옆에 표시·숫자 같은 새 UI 는 만들지 않는다(오너 결정 Q6).
@@ -586,13 +616,13 @@ CREATE TABLE IF NOT EXISTS link_lock (
 |---|---|---|---|
 | **P0** | 이 설계 문서 | 없음 | — |
 | **P1** | `link-engine/` 핵심: 정규화·유사도·인용 파서·별칭 사전 시드·판정(4장). DB 없음 | 없음 | `node --test`: 1단계 89건 회귀(정확 55 → 기대 위치, 못 찾음 1 → unresolved, 이미 연결 33 → 검증 통과), 금지 별칭·가르는 말, `link-engine/` 이 사이트 코드를 import 하지 않는지 |
-| **P2** | 마이그레이션(3.7) + `jsbeob-api/link/` 어댑터 + 위치 색인기 + `POST /api/admin/links/run?dry=1`(쓰지 않고 JSON) | 마이그레이션만(오너 승인 뒤 `--remote`) | 로컬 D1: 색인 수 = 서재 절 수, dry-run 결과가 P1 회귀와 같음. `pnpm test:content` 에 한 줄 |
-| **P3** | 화면: `loadRenderCtx`·`textParas` 감싸기(6.2), 범위 강조, '인용' 이름, 역링크 합치기. 1단계 본문 표기 20곳(사람 대조 완료)을 `origin='human', status='approved'` 로 넣는 운영 SQL(+되돌리기 SQL) | API·사이트 배포, SQL(승인 뒤) | 헤드리스 Chrome: 본부·금산사 글에서 `7장 6절` → 서랍 열림·절 강조(PC·360px), 범위 `22~26절` 전체 강조, 역링크에 본부 글 나옴, 연결 지우면 일반 글자로 돌아옴 |
-| **P4** | 실행기: cron(5.1), 대기열·저장 경로 표시·밤 훑기, 예산·잠금·재시도, `link_runs`, 화면 캐시 버전(KV 바인딩) | API 배포(cron 추가) | `wrangler dev --test-scheduled` + `/__scheduled?cron=…`: 예산에서 멈추고 이어 감, 같은 입력 두 번 = 변화 없음, 사람 결정 보존, 3번 실패 제외 |
+| **P2** | 마이그레이션(3.9) + `jsbeob-api/link/` 어댑터 + 위치 색인기 + `POST /api/admin/links/run?dry=1`(쓰지 않고 JSON) + **기존 연결 이관**(3.8: `content_refs` 79행·블록 `source_ref`/`point`/`ref` → `links(origin='editor')`, 저장 경로 두 표 함께 쓰기) | 마이그레이션·이관 SQL(오너 승인 뒤 `--remote`) | 로컬 D1: 색인 수 = 서재 절 수, dry-run 결과가 P1 회귀와 같음, 이관 뒤 `content_refs` 와 `links(editor)` 의 (출처, 대상) 집합이 같음. `pnpm test:content` 에 한 줄 |
+| **P3** | 화면: `loadRenderCtx`·`textParas` 감싸기(6.2), 범위 강조, '인용' 이름, **읽는 곳을 `links` 로 전환**(역링크·지도 장소 사용 확인·검색 제목 보강), 위키 표시 이관(풀린 것은 링크로). 1단계 본문 표기 20곳(사람 대조 완료)을 `origin='human', status='approved'` 로 넣는 운영 SQL(+되돌리기 SQL) | API·사이트 배포, SQL(승인 뒤) | 헤드리스 Chrome: 본부·금산사 글에서 `7장 6절` → 서랍 열림·절 강조(PC·360px), 범위 `22~26절` 전체 강조, 역링크에 본부 글 나옴, 연결 지우면 일반 글자로 돌아옴 |
+| **P4** | 실행기: cron(5.1), 대기열·저장 경로 표시·밤 훑기, 예산·잠금·재시도, `link_runs`, 화면 캐시 버전(KV 바인딩), `content_refs` 지우기(3.8) | API 배포(cron 추가) | `wrangler dev --test-scheduled` + `/__scheduled?cron=…`: 예산에서 멈추고 이어 감, 같은 입력 두 번 = 변화 없음, 사람 결정 보존, 3번 실패 제외 |
 | **P5** | 관리 '연결 대기' 탭(6.3) + API + 배지 | API·사이트 배포 | 시험 대기 연결로 승인·거절, 거절한 지문이 다음 실행에 다시 안 나옴, 360px·PC 스크린샷 |
 | **P6** | 판본: 대순전경 초판 ↔ 6판 대조표 제안 생성(본문 대조) + 대조표 대기(같은 탭 안 또는 별도 — 오너 결정) + A3 판정 | 같음 | 알려진 6판 위치(판본 조사 2-2 의 40여 곳)로 검증 |
 | **P7** | 내보내기 JSON-LD·CSV, `works.json` | API 배포 | JSON-LD 검사기(jsonld.js expand)로 형식 확인, 비공개 글 빠짐 |
-| **P8** | 장소·인물·용어 matcher(4.7) | 같음 | 지도 장소 29·장소 15 이름으로 회귀 |
+| **P8** | 장소·인물·용어 matcher(4.7) — 사전은 위키 표시 220종 분류(3.8)에서 시작 | 같음 | 위키 표시가 있는 절에서 표시를 지우고 돌려 같은 대상을 찾는지(재현율), 지도 장소 29·장소 15 이름으로 회귀 |
 | **P9** | 옛 글 보관함(`legacy_posts`, HTML → 글자 조각, 블록 없음) 검사 — Q8 | 같음 | 255편 중 표본 |
 | **P10** | 엔진 저장소 분리·jsbooks.wiki 적용(2.2) | — | — |
 
@@ -635,6 +665,8 @@ CREATE TABLE IF NOT EXISTS link_lock (
 | Q13 | 심야 실행 시각 | 한국 02:00~04:40, 20분마다 |
 | Q14 | 실적 통계(매일 새 연결 수)를 관리 화면에 보이나? | 화면 없이 API·SQL 로(보고 때 뽑음) |
 | Q15 | '연결 대기' 탭 위치와 애매함 꼬리표(짧은 이유 표시) 유지 여부 | '신고' 옆, 꼬리표 유지 |
+| Q16 | 인용 상자 출처 연결을 블록(`source_ref`)에서 완전히 빼 연결 표에만 둘까(편집 화면 변경 필요)? | 지금은 블록을 입력 방법으로 두고 연결 표를 파생 색인으로(3.8). 엔진이 안정된 뒤 다시 판단 |
+| Q17 | 위키 표시 220종의 분류(인물/장소/용어/연도/연결 안 함) 확인 — 2단계 사전의 출발점 | 엔진이 분류 초안을 만들어 대기 화면이 아닌 파일로 드림 |
 
 ## 11. 참고
 - 1단계 조사: `~/.orca/bots/zec/memory/drafts/cite-links/보고서.md`(분류·대조 방법·코드 변경 범위), `candidates.json`(89건 — P1 회귀 시험 자료), 작업 스크립트 `~/.cache/cite-scan/`.
