@@ -38,6 +38,7 @@ pnpm test:intake  # 올림함 API 시험 — pnpm dev 를 띄운 상태에서. �
 pnpm test:guest-help  # 비회원 문의·문의 게시판 권한(운영진 80)·help_new 시험 — pnpm dev(또는 dev:api)를 띄운 상태에서.
                   # .dev.vars 의 TURNSTILE_SECRET_KEY 가 Cloudflare 테스트 키여야 돈다(아니면 멈춤). 시험 글·오늘 횟수 기록은 끝에 되돌린다
 pnpm test:content  # 소식·공지·일정(권한, 일정 블록→events, 공개/대기/비공개 노출, 대기 배지)·서재(도서 순서, draft, 장)·지도(map-points·태그·카드)·페이지 캐시 버전 규칙 — pnpm dev(또는 dev:api)를 띄운 상태에서. 시험 데이터는 끝에 지운다
+pnpm test:link     # 자료 연결 엔진 core(link-engine/) 시험 — 서버 없이 돈다. 1단계 89건 회귀·파서·판정·import 경계
 pnpm test:library-sync  # 공용 자료실 → 사진 창고 동기화 시험 — pnpm dev:api 를 띄운 상태에서(.dev.vars 에 LIBRARY_SYNC_TOKEN 필요)
 pnpm library:sync       # 자료실 동기화 미리보기(--dry 기본). 실제 반영은 --apply, 운영 대상(--api https://jsbeob.com)은 오너 확인 뒤에만
                         # 범위: 기본 scripts/library-sync.config.json include(증산-·전북). --only <패턴>(여러 번), --all
