@@ -51,6 +51,24 @@ export const iconPath = (icon?: string | null) => (MARKER_ICONS[icon ?? ""] ?? M
 export const DOC_MARKER = { color: "#FFFFFF", icon: "doc" };
 /** 기본 마커 */
 export const MARKER_DEFAULT = { color: "#7A8592", icon: "pin", label: "장소" };
+
+// ── 지도 마커 색 규칙 하나 (2026-12-04, 부품 통합 ⑫) — 지도·본문 지도 블록·장소 고르기·편집기·장소 표시·테마 목록이 같이 쓴다 ──
+/** 문서 마커인가 — 자료에 붙은 마커(흰 바탕·짙은 글자, CSS .is-doc/.doc) */
+export const isDocMarker = (icon?: string | null) => icon === DOC_MARKER.icon;
+/**
+ * 마커 그리기 값
+ *  - doc: 문서 마커
+ *  - bg: 핀 바탕색 — 문서 마커는 흰색, 아니면 태그 색(없으면 기본 회색)
+ *  - tint: 지도(KakaoMap)에 넘길 마커 색 — 문서 마커이거나 색이 없으면 없음(지도가 기본 모양으로)
+ */
+export function markerStyle(p: { color?: string | null; icon?: string | null }) {
+  const doc = isDocMarker(p.icon);
+  return {
+    doc,
+    bg: doc ? "#fff" : (p.color ?? MARKER_DEFAULT.color),
+    tint: doc ? undefined : p.color || undefined,
+  };
+}
 /** 사이트 대표색 */
 export const BRAND_COLOR = "#B8322A";
 

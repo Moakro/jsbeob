@@ -15,7 +15,7 @@
     snapshotFiles,
     type EditBlock,
   } from "../lib/blocks";
-  import { iconPath } from "../lib/map-categories";
+  import { iconPath, isDocMarker } from "../lib/map-categories";
   import RefPicker from "./RefPicker.svelte";
   import PointPicker from "./PointPicker.svelte";
   import MediaLibrary from "./MediaLibrary.svelte";
@@ -565,7 +565,7 @@
             <div class="ref-chip pt-chip">
               <span class="pt-no" title="방문자 모달 지도의 번호(글 순서)">{pointNo(b.point)}</span>
               {#if vp}
-                <span class="pt-mk" class:is-doc={vp.icon === "doc"} style:background={vp.color}
+                <span class="pt-mk" class:is-doc={isDocMarker(vp.icon)} style:background={vp.color}
                   ><svg viewBox="0 -960 960 960" width="12" height="12" aria-hidden="true"
                     ><path fill="currentColor" d={iconPath(vp.icon)}></path></svg
                   ></span
