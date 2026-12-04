@@ -518,10 +518,21 @@
     if (!mobileSearchToggle || mSearchOpen === v) return;
     mSearchOpen = v;
     if (!v) closeResults();
-    window.dispatchEvent(new CustomEvent("jb:map-search-state", { detail: { open: v } }));
   }
+  // 헤더 버튼에 열림·결과 있음을 알린다 — 결과가 있고 닫혀 있으면 버튼이 '검색목록 열기'로 바뀐다 (2026-12-04 오너)
+  $effect(() => {
+    if (!mobileSearchToggle) return;
+    window.dispatchEvent(
+      new CustomEvent("jb:map-search-state", { detail: { open: mSearchOpen, hasResults: !!searched } }),
+    );
+  });
   // 열 때 입력칸에 커서를 두지 않는다 — 휴대폰 자판은 사용자가 입력칸을 직접 누를 때만 (2026-12-04 오너)
-  const onMSearchToggle = () => setMSearch(!mSearchOpen);
+  // 결과가 있으면 결과 목록도 함께 연다
+  const onMSearchToggle = () => {
+    if (mSearchOpen) return setMSearch(false);
+    setMSearch(true);
+    if (searched) resultsOpen = true;
+  };
   let hitOverlay: any = null;
   const fold = (s: string) => s.replace(/\s+/g, "").toLowerCase();
   /** 카카오 검색 결과 색 — 법종교 장소는 대표색 */
@@ -677,9 +688,10 @@
 
   function onDocClick(e: MouseEvent) {
     const t = e.target as Element;
-    if (!searchBox || searchBox.contains(t)) return;
+    // 헤더 버튼(열기·닫기·검색목록 열기)은 onMSearchToggle 이 처리한다
+    if (!searchBox || searchBox.contains(t) || t.closest?.("[data-map-search-toggle]")) return;
     if (resultsOpen) closeResults();
-    if (mSearchOpen && !t.closest?.("[data-map-search-toggle]")) setMSearch(false);
+    if (mSearchOpen) setMSearch(false);
   }
   function onDocKey(e: KeyboardEvent) {
     if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
