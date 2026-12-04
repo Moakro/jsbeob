@@ -23,6 +23,7 @@ import ContentGallery from "../../../components/content/ContentGallery.astro";
 import PageTitle from "../../../components/content/PageTitle.astro";
 import PreviewNotice from "../../../components/content/PreviewNotice.astro";
 import Prose from "../../../components/content/Prose.astro";
+import VolumeHead from "../../../components/content/VolumeHead.svelte";
 const decode = (s) =>
   s
     .replace(/&lt;/g, "<")
@@ -233,8 +234,7 @@ const pageTitle = entry?.title ?? post?.title ?? "";
                 {volSections.map((sec) => (
                   <section>
                     <h2>
-                      {sec.head}
-                      {sec.sub && <small>{sec.sub}</small>}
+                      <VolumeHead title={sec.head} sub={sec.sub} />
                     </h2>
                     <ol class="nums">
                       {sec.items.map((it) => (
@@ -374,12 +374,6 @@ const pageTitle = entry?.title ?? post?.title ?? "";
     font-size: 0.85rem;
   }
   /* 권 묶음 차례: 권 제목 + 장 번호 버튼 (2026-12-03) */
-  .vols h2 small {
-    margin-left: 8px;
-    color: var(--color-muted);
-    font-size: 0.82rem;
-    font-weight: 400;
-  }
   .nums {
     list-style: none;
     margin: 0;

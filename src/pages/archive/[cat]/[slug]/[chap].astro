@@ -39,6 +39,8 @@ const toc = (entry.chapters ?? []).map((c) => ({
   on: c.id === entry.id,
   // 권 묶음 책은 옆 차례에도 권 제목 줄 (2026-12-03)
   group: volumeOf(c.meta)?.title,
+  // 권 제목 줄의 간지·연도 — 책 메인 목차 권 제목과 같은 모양(VolumeHead, 2026-12-04)
+  groupSub: volumeOf(c.meta)?.sub,
   // 권 묶음은 접는다 — 지금 장의 권만 펼침, 권 제목 줄을 누르면 펼침/접힘 (2026-12-03)
   fold: !!volumeOf(c.meta),
   // 이전·다음 글자: 권이 바뀌는 곳만 '권 2 임인편 1장'처럼 권을 붙인다
