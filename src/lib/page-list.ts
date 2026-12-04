@@ -52,6 +52,8 @@ export interface PageModelItem {
   sub: string;
   group: string;
   groupSub: string;
+  /** 책 묶음 머리(서문·본문·부록) — 책 메인 목차와 같은 모양(VolumeHead), 접지 않음 */
+  bookGroup: boolean;
   fold: boolean;
   draft: string;
   sep: boolean;
@@ -112,6 +114,7 @@ export function pageListModel(o: {
     sub: s.sub ?? "",
     group: s.group ?? "",
     groupSub: s.groupSub ?? "",
+    bookGroup: !!s.bookGroup,
     fold: !!s.fold,
     draft: s.draft ? (typeof s.draft === "string" ? s.draft : draftLabel) : "",
     sep: !!s.sep && i > 0,

@@ -59,6 +59,9 @@
               >
             </button>
           </li>
+        {:else if s.bookGroup}
+          <!-- 책 묶음 머리(서문·본문·부록) — 책 메인 목차와 같은 모양 -->
+          <li class="grp book" aria-hidden="true"><VolumeHead title={s.group} /></li>
         {:else}
           <li class="grp" aria-hidden="true">{s.group}</li>
         {/if}
@@ -126,6 +129,10 @@
   }
   .grp.fold {
     padding: 0;
+  }
+  /* 책 묶음 머리 — 권 제목 줄(접는 줄)과 같은 높이·여백 */
+  .grp.book {
+    padding: 9px 14px;
   }
   .grp.fold button {
     display: flex;

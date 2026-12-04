@@ -1,6 +1,6 @@
 ---
 import { articleHref, chapterHref, getArticle, listLibraryCategories } from "../../../../lib/content";
-import { chapterKey, volumeOf } from "../../../../lib/library";
+import { chapterKey, chapterPart, showPartHeads, volumeOf } from "../../../../lib/library";
 import { pageNeighbors } from "../../../../lib/page-list";
 import AdminEditLink from "../../../../components/content/AdminEditLink.astro";
 import ArchiveFrame from "../../../../components/content/ArchiveFrame.astro";
@@ -31,14 +31,19 @@ if (!entry || !entry.parent_id || !entry.book) return notFound();
 const book = entry.book;
 if (book.slug !== bookSlug || book.kind !== key || chapterKey(book.slug, entry.slug) !== chap)
   return Astro.redirect(chapterHref(book.kind, book.slug, entry.slug) + Astro.url.search, 301);
+// 차례 묶음 — 책 메인과 같은 규칙(lib/library.ts '책 차례 묶음'): 권 묶음 책 = 권(접기), 권 없는 책 = 서문·본문·부록(둘 이상일 때)
+const volBook = (entry.chapters ?? []).some((c) => volumeOf(c.meta));
+const partHeads = !volBook && showPartHeads(entry.chapters ?? []);
 const toc = (entry.chapters ?? []).map((c) => ({
   key: c.id,
   title: c.title,
   hanja: c.title_hanja,
   href: chapterHref(key, bookSlug, c.slug) + q,
   on: c.id === entry.id,
-  // 권 묶음 책은 옆 차례에도 권 제목 줄 (2026-12-03)
-  group: volumeOf(c.meta)?.title,
+  // 권 묶음 책은 옆 차례에도 권 제목 줄 (2026-12-03), 권 없는 책은 서문·본문·부록 (2026-12-04)
+  group: volBook ? volumeOf(c.meta)?.title : partHeads ? chapterPart(c) : undefined,
+  // 책 묶음 머리(서문·본문·부록)는 책 메인 목차와 같은 모양(VolumeHead) — 분류 이름 줄(소개 등)과 다르다
+  bookGroup: partHeads,
   // 권 제목 줄의 간지·연도 — 책 메인 목차 권 제목과 같은 모양(VolumeHead, 2026-12-04)
   groupSub: volumeOf(c.meta)?.sub,
   // 권 묶음은 접는다 — 지금 장의 권만 펼침, 권 제목 줄을 누르면 펼침/접힘 (2026-12-03)
@@ -76,6 +81,7 @@ const numbered = !/^site/.test(String(entry.meta?.verse_numbering ?? ""));
   side={toc}
   sideLabel={`${book.title} 차례`}
   sideHead={{ title: book.title, hanja: book.title_hanja, href: bookHref }}
+  pos={partHeads ? `${pos.at}/${pos.total}` : undefined}
   prev={prev}
   next={next}
 >

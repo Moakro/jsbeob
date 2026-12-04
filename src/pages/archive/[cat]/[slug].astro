@@ -13,7 +13,7 @@ import {
   scriptureHref,
 } from "../../../lib/content";
 import { articleRows, postRows } from "../../../lib/library-rows";
-import { volumeOf } from "../../../lib/library";
+import { chapterPart, metaPart, volumeOf } from "../../../lib/library";
 import { pageNeighbors } from "../../../lib/page-list";
 import PostView from "../../../components/board/PostView.svelte";
 import PostPreload from "../../../components/board/PostPreload.astro";
@@ -153,7 +153,6 @@ const chapters = entry && !entry.parent_id ? (entry.chapters ?? []) : [];
 // 책 표지 + 묶은 차례 (2026-11-21, jsbooks 서재 참고) — 서문·본문·부록으로 묶고, '제1장 유소시대 — 부제'를 나눠 보인다
 const isBook = chapters.length > 0;
 const byline = (entry?.meta?.byline as string | undefined) ?? null;
-const groupOf = (t: string) => (/^(서문|序|머리말|일러두기)/.test(t) ? "서문" : /^(부록|附錄|후기|발문|跋)/.test(t) ? "부록" : "본문");
 const chapterCards = chapters.map((c, i) => {
   const m = /^(제\s*\d+\s*장)\s*(.*)$/.exec(c.title ?? "");
   const rest = m ? m[2] : (c.title ?? "");
@@ -165,7 +164,8 @@ const chapterCards = chapters.map((c, i) => {
     hanja: c.title_hanja,
     href: chapterHref(entry.kind, entry.slug, c.slug) + q,
     slug: c.slug,
-    group: groupOf(c.title ?? ""),
+    // 서문·본문·부록 — 장 화면 옆 차례와 같은 규칙(lib/library.ts chapterPart: meta.part 우선, 없으면 제목)
+    group: chapterPart(c),
     i,
   };
 });
@@ -179,7 +179,7 @@ if (chapters.some((c) => volumeOf(c.meta))) {
   for (const c of chapterCards) {
     const v = volumeOf(chapters[c.i].meta);
     // 권 없는 장은 권들 앞이면 '서문', 뒤면 '부록'
-    const head = v ? v.title : volSections.length ? "부록" : "서문";
+    const head = v ? v.title : (metaPart(chapters[c.i].meta) ?? (volSections.length ? "부록" : "서문"));
     let sec = volSections[volSections.length - 1];
     if (!sec || sec.head !== head) volSections.push((sec = { head, sub: v?.sub ?? "", items: [] }));
     sec.items.push({ label: v ? String(v.chap ?? sec.items.length + 1) : chapters[c.i].title, href: c.href, slug: c.slug });
