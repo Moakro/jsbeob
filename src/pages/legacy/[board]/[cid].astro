@@ -1,6 +1,7 @@
 ---
 // 옛 홈페이지 보관함 — 글 보기 (읽기 전용, 2026-11-12)
 import DocFrame from "../../../components/content/DocFrame.astro";
+import LegacySide from "../../../components/legacy/LegacySide.astro";
 import LegacyHead from "../../../components/legacy/LegacyHead.astro";
 import Prose from "../../../components/content/Prose.astro";
 import LegacySubTitle from "../../../components/legacy/LegacySubTitle.astro";
@@ -68,7 +69,7 @@ const at = list.items.findIndex((r) => r.board === post.board && r.cid === post.
 const prev = list.above !== undefined ? nearOf(list.above) : at > 0 ? nearOf(list.items[at - 1]) : null;
 const next = list.below !== undefined ? nearOf(list.below) : at >= 0 ? nearOf(list.items[at + 1]) : null;
 const listPos = list.seq ? `${list.seq}/${list.total}` : undefined;
-// 옆 목록·목록 시트 = 이 쪽의 같은 범위 글(날짜 월-일), 지금 글 강조
+// 좁은 화면 목록 시트 = 이 쪽의 같은 범위 글(날짜 월-일), 지금 글 강조 — 옆 칸(PC)은 상위 트리(LegacySide)
 const side = list.items.map((r) => ({
   key: `${r.board}-${r.cid}`,
   title: r.title,
@@ -79,7 +80,8 @@ const side = list.items.map((r) => ({
 const plain = post.body_html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
 ---
 
-<!-- 상세 화면 틀(DocFrame) — 옆 목록·목록 시트 = 같은 분류 글 목록(지금 글 강조), 분류 줄은 위쪽 탭(2026-12-04 오너 결정) -->
+<!-- 상세 화면 틀(DocFrame) — 옆 칸 = 상위 트리(찾기 + 게시판 › 분류, 지금 분류 강조), 좁은 화면 목록 시트 = 같은 범위 글 목록
+     (2026-12-04 오너 결정, 옆 칸 고르기 표는 lib/page-list.ts) -->
 <DocFrame
   title={`${post.title} · 옛 홈페이지 보관함`}
   description={plain || undefined}
@@ -91,6 +93,7 @@ const plain = post.body_html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(
 >
   <!-- 보관함 제목 배지(누르면 보관함 첫 화면). 이 페이지의 h1 은 글 제목이라 p -->
   <LegacyHead slot="top" as="p" />
+  <LegacySide slot="side" groups={groups} board={post.board} category={ctx} drawer={false} />
   <article class="doc legacy">
     <LegacySubTitle as="div" parts={[{ label: boardName, href: boardHref }]} count={g?.n ?? null} />
     {tabs.length > 0 && (
