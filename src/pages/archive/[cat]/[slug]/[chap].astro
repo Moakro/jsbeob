@@ -1,6 +1,7 @@
 ---
 import { articleHref, chapterHref, getArticle, listLibraryCategories } from "../../../../lib/content";
 import { chapterKey, volumeOf } from "../../../../lib/library";
+import { pageNeighbors } from "../../../../lib/page-list";
 import AdminEditLink from "../../../../components/content/AdminEditLink.astro";
 import ArchiveFrame from "../../../../components/content/ArchiveFrame.astro";
 import PageTitle from "../../../../components/content/PageTitle.astro";
@@ -50,8 +51,7 @@ const volChaps = vol ? (entry.chapters ?? []).filter((c) => volumeOf(c.meta)?.n 
 const volAt = volChaps.findIndex((c) => c.id === entry.id) + 1;
 const volPos = vol && volAt > 0 ? { at: volAt, total: volChaps.length, pct: Math.round((volAt / volChaps.length) * 100) } : null;
 const at = toc.findIndex((t) => t.on);
-const prev = at > 0 ? { href: toc[at - 1].href, label: toc[at - 1].nav } : null;
-const next = at >= 0 && at < toc.length - 1 ? { href: toc[at + 1].href, label: toc[at + 1].nav } : null;
+const { prev, next } = pageNeighbors(toc);
 const bookHref = articleHref(key, bookSlug) + q;
 // 위치 표시 (2026-11-21) — 몇 번째 장인지, 이어 읽기용 기록
 const pos = { at: at + 1, total: toc.length, pct: toc.length ? Math.round(((at + 1) / toc.length) * 100) : 0 };

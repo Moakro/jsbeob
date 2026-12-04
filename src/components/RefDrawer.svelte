@@ -6,6 +6,7 @@
   // 복원(2026-11-01): 배포본 SSR(Base 청크)·클라이언트(_astro/RefDrawer.*.js) 기준.
   import { onMount, tick } from "svelte";
   import { confirmNavigate } from "../lib/confirm";
+  import { pagePosition } from "../lib/page-list";
   import DotPager from "./DotPager.svelte";
   import ThemeRows from "./content/ThemeRows.svelte";
   import ThemeChip from "./content/ThemeChip.svelte";
@@ -72,13 +73,7 @@
   /** 목록에서 지금 글의 위치 — '창교 1/4' (묶음이 없으면 '3/12') */
   /** 목록이 한 쪽만 싣는 경우(보관함 글) 전체 위치를 목록 요소가 직접 준다 — data-list-pos (2026-12-02) */
   let pageListPos = $state("");
-  const listPos = $derived.by(() => {
-    if (pageListPos) return pageListPos;
-    const cur = pageList.find((p) => p.on);
-    if (!cur) return "";
-    const same = pageList.filter((p) => p.group === cur.group);
-    return `${cur.group ? `${cur.group} ` : ""}${same.indexOf(cur) + 1}/${same.length}`;
-  });
+  const listPos = $derived(pageListPos || pagePosition(pageList));
 
   // ── 페이지 피드 ──
   let feedTarget = $state<{ kind: string; id: string; title: string } | null>(null);

@@ -6,6 +6,7 @@
 import { getPlace, listLibraryCategories, listPlaceIndex, listThemes } from "../../../lib/content";
 import { placeRecentGroups, placeSideItems } from "../../../lib/library-rows";
 import { findTheme, themeFrame, themeTitle } from "../../../lib/theme-place";
+import { pageNeighbors } from "../../../lib/page-list";
 import PageTitle from "../../../components/content/PageTitle.astro";
 import ThemeRows from "../../../components/content/ThemeRows.svelte";
 import PostView from "../../../components/board/PostView.svelte";
@@ -37,9 +38,7 @@ if (theme) {
   const [themes, places] = await Promise.all([listThemes(Astro.request), listPlaceIndex(Astro.request)]);
   side = placeSideItems(placeRecentGroups(themes, places), href);
   if (!side.some((s) => s.on)) side.unshift({ key: place.id, title: place.name, hanja: place.name_hanja, href, on: true });
-  const at = side.findIndex((s) => s.on);
-  prev = at > 0 ? { href: side[at - 1].href, label: side[at - 1].title } : null;
-  next = at < side.length - 1 ? { href: side[at + 1].href, label: side[at + 1].title } : null;
+  ({ prev, next } = pageNeighbors(side));
 }
 ---
 

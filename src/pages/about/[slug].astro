@@ -7,6 +7,7 @@ import AboutDoc from "../../components/content/AboutDoc.astro";
 import DocPager from "../../components/content/DocPager.astro";
 import PreviewNotice from "../../components/content/PreviewNotice.astro";
 import SideList from "../../components/content/SideList.astro";
+import { pageNeighbors } from "../../lib/page-list";
 export const prerender = false;
 const preview = Astro.url.searchParams.get("preview") === "1";
 const entry = await getArticle(Astro.request, "about", Astro.params.slug, preview);
@@ -44,11 +45,8 @@ if (!side.some((s) => s.on)) {
   else side.unshift(me);
 }
 const split = side.length > 1;
-// 이전·다음 글은 지금처럼 같은 분류 안에서만
-const sameKind = all.filter((a) => a.kind === entry.kind);
-const at = sameKind.findIndex((a) => a.slug === entry.slug);
-const prev = at > 0 ? { href: href(sameKind[at - 1].slug), label: sameKind[at - 1].title } : null;
-const next = at >= 0 && at < sameKind.length - 1 ? { href: href(sameKind[at + 1].slug), label: sameKind[at + 1].title } : null;
+// 이전·다음 = 옆 목록 순서 그대로(위치 표시와 같은 목록, 2026-12-04 오너 결정 — 예전엔 같은 분류 안에서만)
+const { prev, next } = pageNeighbors(side);
 const listLabel = "소개 목록";
 ---
 

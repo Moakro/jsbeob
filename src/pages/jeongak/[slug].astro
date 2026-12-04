@@ -1,6 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import { getPlace, listPlaces } from "../../lib/content";
+import { pageNeighbors } from "../../lib/page-list";
 import DocPager from "../../components/content/DocPager.astro";
 import PlaceDoc from "../../components/content/PlaceDoc.astro";
 import PreviewNotice from "../../components/content/PreviewNotice.astro";
@@ -35,9 +36,7 @@ if (side.length && !side.some((s) => s.on))
     href: `/jeongak/${place.slug}/`,
     on: true,
   });
-const at = side.findIndex((s) => s.on);
-const prev = at > 0 ? { href: side[at - 1].href, label: side[at - 1].title } : null;
-const next = at >= 0 && at < side.length - 1 ? { href: side[at + 1].href, label: side[at + 1].title } : null;
+const { prev, next } = pageNeighbors(side);
 const split = side.length > 1;
 ---
 
