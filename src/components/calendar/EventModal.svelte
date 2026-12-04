@@ -6,6 +6,7 @@
   import type { CalendarEvent, EventCategory } from "../../lib/calendar-events";
   import { getLunar, formatLunarShort, lunarToSolar } from "../../lib/date";
   import { confirmDialog } from "../../lib/confirm";
+  import { focusInput } from "../../lib/touch";
 
   interface Props {
     open: boolean;
@@ -56,7 +57,7 @@
     if (open && !dialogEl.open) {
       fill();
       dialogEl.showModal();
-      tick().then(() => titleInputEl?.focus());
+      tick().then(() => focusInput(titleInputEl)); // 휴대폰은 자판을 띄우지 않는다
     } else if (!open && dialogEl.open) dialogEl.close();
   });
 

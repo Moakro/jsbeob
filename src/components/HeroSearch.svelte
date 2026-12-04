@@ -6,6 +6,8 @@
   // 복원(2026-11-01): 배포본 SSR(Base 청크)·클라이언트(_astro/HeroSearch.*.js) 기준.
   import { onMount, tick } from "svelte";
   import { confirmDialog } from "../lib/confirm";
+  import HdrSearchButton from "./HdrSearchButton.svelte";
+  import { blurOnTouch, focusInput } from "../lib/touch";
 
   interface Sub {
     url: string;
@@ -89,6 +91,7 @@
 
   function submit(e: Event) {
     e.preventDefault();
+    blurOnTouch(input); // 검색하면 휴대폰 자판을 내린다
     run();
   }
 
@@ -155,7 +158,7 @@
     open = true;
     loadPagefind();
     await tick();
-    input?.focus();
+    focusInput(input); // 휴대폰은 자판을 띄우지 않는다
   }
 
   function close(focus = true) {
@@ -190,7 +193,7 @@
       if (e.key !== "Escape" || !open || document.querySelector("dialog[open]")) return;
       if (isHeader) return close();
       open = false;
-      input?.focus();
+      focusInput(input);
     };
     const onSync = (e: Event) => {
       if ((e as CustomEvent).detail !== instanceId) restore();
@@ -308,22 +311,15 @@
 
 {#if isHeader}
   <div class="hs-hdr" bind:this={root}>
-    <button
-      type="button"
-      class="hdr-btn"
-      class:on={open}
+    <HdrSearchButton
+      on={open}
+      dot={!!results.length && !open}
       aria-label={results.length ? `사이트 검색 (이전 결과 ${results.length}건)` : "사이트 검색"}
       aria-expanded={open}
       aria-controls={`${inputId}-drop`}
-      title="검색"
-      bind:this={toggleBtn}
+      bind:el={toggleBtn}
       onclick={toggle}
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true"
-        ><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg
-      >
-      {#if results.length && !open}<span class="dot" aria-hidden="true"></span>{/if}
-    </button>
+    />
     {#if open}
       <div class="hs-drop" id={`${inputId}-drop`} role="dialog" aria-label="사이트 검색">
         {@render searchForm()}
@@ -610,51 +606,6 @@
     position: relative;
     display: flex;
   }
-  .hdr-btn {
-    position: relative;
-    width: 36px;
-    height: 36px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    border: 1px solid var(--color-rule);
-    border-radius: 50%;
-    background: var(--color-surface);
-    color: var(--color-ink);
-    cursor: pointer;
-    transition:
-      color 0.15s,
-      border-color 0.15s,
-      background-color 0.15s;
-  }
-  .hdr-btn:hover,
-  .hdr-btn.on {
-    color: var(--color-primary);
-    border-color: var(--color-primary);
-    background: var(--color-primary-bg);
-  }
-  .hdr-btn:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
-  }
-  .hdr-btn svg {
-    width: 18px;
-    height: 18px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-  }
-  .hdr-btn .dot {
-    position: absolute;
-    top: 1px;
-    right: 1px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--color-primary);
-    box-shadow: 0 0 0 2px var(--color-surface);
-  }
   .hs-drop {
     position: absolute;
     top: calc(100% + 16px);
@@ -732,10 +683,6 @@
     /* 옆에 AI 대화 버튼이 있을 때만 그 아래까지 넓힌다 — 버튼을 숨기면(SHOW_AI_CHAT) 화면 밖으로 넘쳤다 (2026-11-21) */
     :global(.hero-search-row:has(.hero-ai)) .hs-field .hs-panel {
       right: -62px;
-    }
-    .hdr-btn {
-      width: 34px;
-      height: 34px;
     }
     .hs-drop {
       position: fixed;
