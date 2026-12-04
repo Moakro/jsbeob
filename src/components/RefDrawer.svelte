@@ -1074,7 +1074,7 @@
     {#if tab === "list" && showList}
       <div class="sd-body sd-pagelist">
         <!-- 옆 목록(PC)과 같은 부품·같은 모델 — 머리 줄·묶음·배지·› 모두 같다 (2026-12-04 PR-2) -->
-        {#if pageModel}<PageList model={pageModel} direct />{/if}
+        {#if pageModel}<PageList model={pageModel} direct bare />{/if}
       </div>
     {:else if tab === "feed" && feedTarget}
       <div class="sd-body sd-feed">
@@ -1539,6 +1539,10 @@
     flex: 1;
     overflow: auto;
     padding: 12px 14px 24px;
+  }
+  /* 목록 시트: 시트가 그릇 — 목록 줄이 시트 폭 그대로(바깥 여백 없음, 2026-12-04 오너) */
+  .sd-body.sd-pagelist {
+    padding: 0;
   }
   .sd-slides {
     position: relative;

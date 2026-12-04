@@ -4,6 +4,7 @@
   //   줄(마커·테마 칩·제목·한자·비공개 배지·부제·›), 지금 줄 강조. 지도 테마 화면은 테마 목록(ThemeRows).
   // 접기: 처음엔 지금 줄의 묶음만 펼친다. 서버에서만 그린 옆 목록(SideList)은 SideList 스크립트가 같은 표시(aria-expanded·hidden)를 바꾼다.
   // direct: 서랍 안 링크를 이동 확인 없이(모바일 목록 시트).
+  // bare: 시트 안 — 시트가 그릇이므로 상자(테두리·둥근 모서리·바탕) 없이 시트 폭 그대로 줄만. 줄 모양은 같다.
   import type { PageListModel } from "../../lib/page-list";
   import DraftBadge from "./DraftBadge.svelte";
   import PlaceMark from "./PlaceMark.svelte";
@@ -11,7 +12,7 @@
   import ThemeRows from "./ThemeRows.svelte";
   import VolumeHead from "./VolumeHead.svelte";
 
-  let { model, direct = false }: { model: PageListModel; direct?: boolean } = $props();
+  let { model, direct = false, bare = false }: { model: PageListModel; direct?: boolean; bare?: boolean } = $props();
   const items = $derived(model.items);
   const openGroup = $derived(items.find((s) => s.on)?.group ?? "");
   let toggled = $state<Record<string, boolean>>({});
@@ -20,12 +21,12 @@
 </script>
 
 {#if model.theme}
-  <div class="pl">
+  <div class="pl" class:bare>
     <!-- 테마 머리 줄 + 번호 줄 = ThemeRows 하나(본문 아래·지도 서랍과 같은 모양) -->
     <ThemeRows points={model.theme.points} current={model.theme.current} head={model.theme.head} {direct} boxed />
   </div>
 {:else}
-  <ul class="pl" aria-label={model.label}>
+  <ul class="pl" class:bare aria-label={model.label}>
     {#if model.head}
       <li class="head">
         <a href={model.head.href} data-direct={d}>
@@ -86,6 +87,12 @@
     border-radius: var(--radius-md);
     background: var(--color-surface);
     overflow: hidden;
+  }
+  /* 시트 안: 상자 없이 시트 폭 그대로(이중 테두리·여백 없음) */
+  .pl.bare {
+    border: 0;
+    border-radius: 0;
+    background: none;
   }
   li + li {
     border-top: 1px solid var(--color-rule);
