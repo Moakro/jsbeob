@@ -60,6 +60,29 @@ export function volumeOf(meta: Record<string, unknown> | null | undefined) {
   };
 }
 
+// ── 책 차례 묶음 (2026-12-04, 부품 통합 PR-5) — 책 메인 목차와 장 화면 옆 차례·휴대폰 차례 시트가 이 규칙 하나를 쓴다 ──
+// 책마다 다르면 명시적으로 나눈다(억지로 하나로 만들지 않는다):
+//   ① 권 묶음 책(어느 장이든 meta.vol): 묶음 = 권(접기, VolumeHead). 권 없는 장(서(序) 등)은
+//      - 책 메인: 권들 앞이면 '서문', 뒤면 '부록' 머리(meta.part 가 있으면 그 값)
+//      - 장 화면 차례: 묶음 없이 제자리(지금과 같음 — 권 사이 머리 줄을 늘리지 않는다)
+//   ② 권 없는 책: 묶음 = 서문·본문·부록(chapterPart). 묶음이 둘 이상일 때만 머리 줄 — 책 메인·장 화면 차례 같은 규칙
+// 서문·부록 판단: 장 글 meta.part('서문'|'본문'|'부록')가 있으면 그것, 없으면 제목 글자(아래 정규식, 예전 규칙)
+export const BOOK_PARTS = ["서문", "본문", "부록"] as const;
+export type BookPart = (typeof BOOK_PARTS)[number];
+/** meta.part 만 본 장의 묶음 — 없거나 모르는 값이면 null */
+export const metaPart = (meta: Record<string, unknown> | null | undefined): BookPart | null =>
+  (BOOK_PARTS as readonly string[]).includes(String(meta?.part ?? "")) ? (String(meta!.part) as BookPart) : null;
+/** 장의 묶음 — meta.part 우선, 없으면 제목(서문·序·머리말·일러두기 → 서문 / 부록·附錄·후기·발문·跋 → 부록 / 나머지 본문) */
+export function chapterPart(c: { title?: string | null; meta?: Record<string, unknown> | null }): BookPart {
+  const m = metaPart(c.meta);
+  if (m) return m;
+  const t = c.title ?? "";
+  return /^(서문|序|머리말|일러두기)/.test(t) ? "서문" : /^(부록|附錄|후기|발문|跋)/.test(t) ? "부록" : "본문";
+}
+/** 권 없는 책의 차례 묶음 머리를 보일지 — 묶음이 둘 이상일 때만(책 메인과 같은 규칙) */
+export const showPartHeads = (chapters: { title?: string | null; meta?: Record<string, unknown> | null }[]) =>
+  new Set(chapters.map(chapterPart)).size > 1;
+
 /** content/scripture 시절의 옛 경로(/archive/<책>/…)를 받아 줄 책 — 2026-11-14 DB 전환 후에도 주소 유지 */
 export const LEGACY_SCRIPTURE_BOOKS = new Set(["hwaeundang-silgi"]);
 export const libPostHref = (category: string | null | undefined, id: string) =>
