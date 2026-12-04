@@ -2,18 +2,18 @@
   // ＋ 버튼 — 오른쪽 아래 둥근 버튼(모바일은 아래 막대 위).
   // 2026-11-28 오너 결정: 교인(40) 이상에게 보인다.
   //   교인(40~59): 누르면 바로 '오리알터에 올리기' 시트(사진+짧은 글 → 바로 게시, AI 안 씀).
-  //   편집진(60) 이상: 두 갈래 — '오리알터에 올리기' / '올림함(공문·AI 초안)' + 올림함 보기. 마지막에 고른 것을 위로.
+  //   편집진(60) 이상: 두 갈래 — '오리알터에 올리기' → '올림함에 올리기(공문·AI 초안)' 순서 고정.
+  //   2026-12-04 오너 지시: 메뉴의 '올림함 보기'는 뺐다(올림함 화면은 올림함 시트의 '올림함 보기' 버튼·올린 뒤 알림의 '보기'로 간다).
   // 로그인 정보(api.me, 페이지당 한 번)를 브라우저에서 확인한 뒤에만 그리므로 비회원 페이지 캐시와 부딪히지 않는다.
   // 자료 서랍 버튼(RefDrawer .sd-fab)은 오른쪽 가운데라 겹치지 않는다. 모달·사진 보기·서랍·편집 화면에서는 숨긴다.
   import { onMount } from "svelte";
   import { LEVEL } from "../../data/levels";
   import { api } from "../../lib/api";
-  import { INBOX_PATH, INTAKE_CHANGED, INTAKE_LEVEL, INTAKE_OPEN, intakeApi } from "../../lib/intake";
+  import { INTAKE_CHANGED, INTAKE_LEVEL, INTAKE_OPEN, intakeApi } from "../../lib/intake";
   import IntakeSheet from "./IntakeSheet.svelte";
   import OrialterSheet from "../board/OrialterSheet.svelte";
 
   type Choice = "orialter" | "intake";
-  const LAST_KEY = "jb:fab-last";
 
   let show = $state(false);
   /** 편집진 이상 — 올림함 갈래까지 */
@@ -22,7 +22,6 @@
   let menu = $state(false);
   let sheet = $state(false);
   let osheet = $state(false);
-  let last = $state<Choice>("orialter");
   let toast = $state<{ msg: string; href: string } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let root = $state<HTMLElement | null>(null);
@@ -40,9 +39,6 @@
     let alive = true;
     const onChanged = () => refresh();
     const onOpen = () => editor && show && (sheet = true);
-    try {
-      if (localStorage.getItem(LAST_KEY) === "intake") last = "intake";
-    } catch {}
     (async () => {
       try {
         const me = (await api.me()).user;
@@ -72,10 +68,6 @@
 
   function choose(c: Choice) {
     menu = false;
-    last = c;
-    try {
-      localStorage.setItem(LAST_KEY, c);
-    } catch {}
     if (c === "orialter") osheet = true;
     else sheet = true;
   }
@@ -90,7 +82,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = null), 6000);
   }
-  const ORDER: Choice[] = $derived(last === "intake" ? ["intake", "orialter"] : ["orialter", "intake"]);
+  const ORDER: Choice[] = ["orialter", "intake"];
 </script>
 
 {#snippet item(c: Choice)}
@@ -112,10 +104,6 @@
     {#if menu}
       <div class="ifab-menu" role="menu" aria-label="올리기">
         {#each ORDER as c (c)}{@render item(c)}{/each}
-        <a role="menuitem" href={INBOX_PATH}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4z" /></svg>
-          올림함 보기{#if count}<span class="n">{count}</span>{/if}
-        </a>
       </div>
     {/if}
     <button
@@ -227,8 +215,7 @@
     background: var(--color-surface);
     box-shadow: var(--shadow-lg);
   }
-  .ifab-menu button,
-  .ifab-menu a {
+  .ifab-menu button {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -243,8 +230,7 @@
     text-decoration: none;
     cursor: pointer;
   }
-  .ifab-menu button:hover,
-  .ifab-menu a:hover {
+  .ifab-menu button:hover {
     background: var(--color-surface-2);
   }
   .ifab-menu svg {
@@ -265,17 +251,6 @@
     color: var(--color-muted);
     font-size: 0.78rem;
     font-weight: 400;
-  }
-  .ifab-menu .n {
-    margin-left: auto;
-    min-width: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--color-gold);
-    color: #fff;
-    font-size: 0.75rem;
-    line-height: 20px;
-    text-align: center;
   }
   .ifab-toast {
     position: fixed;
