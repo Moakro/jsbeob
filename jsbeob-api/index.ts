@@ -38,6 +38,9 @@ import { GUEST_LEVEL, OFFICIAL_AUTHOR, POST_BLOCK_TYPES, PRIVATE_BOARDS_SQL, STA
 import { LIBRARY_BOARD, handleLibrary, normLibraryPostFields } from "./library";
 import { BlockError, allKeys, allPointIds, blocksForEditor, imageItems, normalizeBlocks, parseStoredBlocks, plainFromBlocks, resolveBlocks, s } from "./blocks";
 import { handleContent, mediaUrl, refIndexStmts, renderRowBlocks, siteHosts } from "./content";
+import { handleLinkAdmin } from "./link/admin";
+import { srcKey } from "./link/client";
+import { nightlyResend, syncAfterSave } from "./link/sync";
 import { handleMedia } from "./media";
 import { handleLibrarySync } from "./library-sync";
 import { branchCodeSet, handleBranches } from "./branch";
@@ -77,11 +80,19 @@ const NICKNAME_RESERVED = [
   "도주"
 ];
 export default {
-  /** Cron(하루 1번, wrangler.toml [triggers]) — 1년 지난 올림 원본 삭제 (2026-11-27, 결정 9) */
-  async scheduled(_event, env, ctx) {
+  /** Cron(wrangler.toml [triggers]):
+   *  0 18 * * *  (한국 03:00) 1년 지난 올림 원본 삭제 (2026-11-27, 결정 9)
+   *  40 16 * * * (한국 01:40) 자료 연결 엔진에 바뀐 글 다시 보내기 (설계 link-engine 5.2-2) */
+  async scheduled(event, env, ctx) {
+    if (event?.cron === "40 16 * * *") {
+      ctx.waitUntil(nightlyResend(env).then((r) => console.log(`link-engine resend: ${JSON.stringify(r)}`)));
+      return;
+    }
     ctx.waitUntil(purgeExpiredIntakes(env).then((n) => console.log(`intake purge: ${n}`)));
   },
-  async fetch(req, env) {
+  async fetch(req, env0, ectx) {
+    // 요청마다 '응답 뒤 작업' 통로를 붙인 env — 자료 연결 엔진 보내기(link/sync.ts syncAfterSave)가 쓴다
+    const env = ectx?.waitUntil ? { ...env0, __waitUntil: (p) => ectx.waitUntil(p) } : env0;
     const url = new URL(req.url);
     const path = url.pathname;
     try {
@@ -125,6 +136,16 @@ export default {
       // 옛 홈페이지 보관함 (읽기 전용, 2026-11-12)
       const legacyRes = await handleLegacy(req, env, path);
       if (legacyRes) return legacyRes;
+      // 자료 연결 엔진 관리(전체 보내기) — 운영자만 (설계 link-engine 8장 P3)
+      const linkRes = await handleLinkAdmin(req, env, path, {
+        adminUser: async (r) => {
+          const uid = await currentUserId(r, env);
+          if (!uid) return null;
+          const u = await loadUser(env, uid);
+          return u && u.level >= LEVEL.ADMIN ? { id: u.id, level: u.level } : null;
+        }
+      });
+      if (linkRes) return linkRes;
       const contentRes = await handleContent(req, env, path, {
         adminUser: async (r) => {
           const uid = await currentUserId(r, env);
@@ -2615,6 +2636,7 @@ async function createPost(req, env) {
       ...scheduleStmts(env, bc, id, uid, title, pb.blocks),
       ...(intakeId ? [intakePublishStmt(env, intakeId, id, uid)] : [])
     ]);
+    syncAfterSave(env, "post", id);
     return json({ ok: true, id });
   }
   const text = (body.body ?? "").trim();
@@ -2689,7 +2711,7 @@ async function getPost(req, env, id) {
   shaped.series_id = r.series_id ?? null;
   const stored = parseStoredBlocks(r.body_blocks);
   if (stored) {
-    const { html, rctx } = await renderRowBlocks(env, stored);
+    const { html, rctx } = await renderRowBlocks(env, stored, srcKey("post", r.id));
     shaped.body_html = html;
     shaped.blocks = blocksForEditor(stored, rctx);
     shaped.has_blocks = true;
@@ -2794,6 +2816,7 @@ async function updatePost(req, env, id) {
       ...newsStmts,
       ...scheduleStmts(env, bc, id, post.author_id, title, pb.blocks)
     ]);
+    syncAfterSave(env, "post", id);
     return json({ ok: true });
   }
   const text = (body.body ?? "").trim();
@@ -2828,6 +2851,7 @@ async function deletePost(req, env, id) {
     // 소식 글에서 온 달력 일정도 함께 지운다
     env.DB.prepare("DELETE FROM events WHERE source_post_id=?").bind(id)
   ]);
+  syncAfterSave(env, "post", id);
   return json({ ok: true });
 }
 // ── 비회원 문의 (2026-11-29 오너 결정) ──
@@ -2948,6 +2972,7 @@ async function setPostPrivate(req, env, id) {
     return json({ error: "공개 여부를 바꿀 권한이 없습니다" }, 403);
   }
   await env.DB.prepare("UPDATE posts SET is_private=?, updated_at=datetime('now') WHERE id=?").bind(body.private ? 1 : 0, id).run();
+  syncAfterSave(env, "post", id);
   return json({ ok: true, is_private: body.private });
 }
 /** 신고 처리로 숨긴 글인가 — reports 기록(resolution='hidden')으로 판단 */
@@ -2982,6 +3007,7 @@ async function setPostStatus(req, env, id) {
         ).bind(uid, id)]
       : []
   ]);
+  syncAfterSave(env, "post", id);
   return json({ ok: true, status: body.status });
 }
 async function pinPost(req, env, id) {

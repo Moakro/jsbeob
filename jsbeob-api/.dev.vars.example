@@ -31,3 +31,7 @@ LIBRARY_SYNC_TOKEN=""
 # 로컬은 Cloudflare 공식 테스트 비밀 키(항상 통과): 1x0000000000000000000000000000000AA
 # 운영은 `npx wrangler secret put TURNSTILE_SECRET_KEY -c wrangler.toml`. TURNSTILE_HOSTNAMES 는 운영 일반 변수(jsbeob.com,www.jsbeob.com)
 TURNSTILE_SECRET_KEY="1x0000000000000000000000000000000AA"
+
+# 자료 연결 엔진(가칭) jsbeob 사용처 키 — 로컬은 아래 공개된 가짜 키(로컬 엔진 D1 에만 해시가 있음, pnpm link:setup:local).
+# 운영은 엔진에서 발급한 키를 `npx wrangler secret put LINK_ENGINE_KEY -c wrangler.toml` 로. 없으면 엔진 연결 꺼짐(사이트는 정상)
+LINK_ENGINE_KEY=le_local_jsbeob_dev_only_not_a_secret

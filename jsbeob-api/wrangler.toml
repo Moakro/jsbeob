@@ -21,6 +21,13 @@ bucket_name = "jsbeob-uploads"
 
 # 스마트 배치 — 데이터베이스(D1, APAC) 가까운 곳에서 돌게 한다. 한국 접속이 LAX 로 붙어
 # 질의마다 태평양을 건너던 지연을 줄이려고 (2026-11-21). 끄려면 이 블록을 지운다.
+# 자료 연결 엔진(가칭, link-engine/service) — service binding 으로만 부른다(workers_dev=false, 설계 link-engine 2.4).
+# 사용처 키는 시크릿 LINK_ENGINE_KEY(`npx wrangler secret put LINK_ENGINE_KEY -c wrangler.toml`). 바인딩이나 키가 없거나 엔진이
+# 실패하면 사이트는 연결 없이 지금처럼 동작한다. 로컬: pnpm dev 가 엔진 Worker 도 같이 띄운다(.dev.vars 의 로컬 키).
+[[services]]
+binding = "LINK_ENGINE"
+service = "link-engine"
+
 [placement]
 mode = "smart"
 
@@ -37,11 +44,14 @@ enabled = true
 #       없으면 /api/intake-worker/* 는 404 (AI 초안 없이 0단계처럼 동작). 감시 서비스의 열쇠 파일과 같은 값.
 #     LIBRARY_SYNC_TOKEN — 공용 자료실 동기화 도구(미니PC scripts/library-sync.mjs) 전용 열쇠, 32자 이상.
 #       없으면 /api/library-sync/* 는 404. 미니PC 열쇠 파일 ~/.config/jsbeob-library-sync/token(600)과 같은 값.
+#     LINK_ENGINE_KEY — 자료 연결 엔진의 jsbeob 사용처 키(엔진 link_api_keys 에 해시가 있는 키). 없으면 엔진 연결 꺼짐.
 #     TURNSTILE_SECRET_KEY — 비회원 문의 자동 입력 방지(Cloudflare Turnstile) 비밀 키. 없으면 비회원 글쓰기는 모두 거절.
 #   (선택) 일반 변수 TURNSTILE_HOSTNAMES — Turnstile 이 돌려준 hostname 허용 목록, 쉼표 구분(운영: jsbeob.com,www.jsbeob.com)
 # 로컬 개발 값은 .dev.vars (.dev.vars.example 참고, git 제외).
 
 # 편집진 올림함(intake/) 원본 1년 뒤 자동 삭제 — 하루 1번, 한국 03:00 (2026-11-27, intake.ts purgeExpiredIntakes)
+# 자료 연결 엔진에 바뀐 글 다시 보내기 — 하루 1번, 한국 01:40 (설계 link-engine 5.2-2, link/sync.ts nightlyResend)
 # 로컬 확인: wrangler dev --test-scheduled 로 띄우고 curl "http://localhost:<API 포트>/__scheduled?cron=0+18+*+*+*"
+#   (다시 보내기는 cron=40+16+*+*+*)
 [triggers]
-crons = ["0 18 * * *"]
+crons = ["0 18 * * *", "40 16 * * *"]

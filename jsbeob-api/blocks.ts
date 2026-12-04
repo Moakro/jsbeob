@@ -4,6 +4,7 @@
 import { BOARD_LABEL, PRIVATE_BOARDS_SQL } from "./boards";
 import { periodText } from "../src/data/date-text";
 import { iconPath } from "../src/lib/map-categories";
+import { blockedRanges, markLinks, restoreMarks, unmarked } from "./link/render";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -398,6 +399,22 @@ export function refHref(kind, r) {
   if (r.board === "etc") return `/archive/${encodeURIComponent(r.category || "etc")}/${r.id}/`;
   return `/community/${r.board}/${r.id}/`;
 }
+/** 글(article) 참조의 제목·주소·공개 여부 → ctx.refs — 인용 상자 출처와 엔진 연결(link/render.ts)이 같은 값을 쓴다 */
+export async function loadArticleRefs(db, ctx, art) {
+  if (!art.length) return;
+  const rs = await db.prepare(
+    `SELECT a.id, a.section, a.kind, a.slug, a.title, a.status, b.slug AS book_slug, b.title AS book_title
+       FROM articles a LEFT JOIN articles b ON b.id = a.parent_id WHERE a.id IN (${art.map(() => "?").join(",")})`
+  ).bind(...art).all();
+  for (const r of rs.results ?? []) {
+    ctx.refs.set(`article:${r.id}`, {
+      title: r.book_title ? `${r.book_title} ${r.title}` : r.title,
+      href: refHref("article", r),
+      kindLabel: r.section === "library" ? r.book_title ?? "자료실" : "소개",
+      visible: r.status === "published"
+    });
+  }
+}
 export async function loadRenderCtx(db, blocks, urlFor) {
   const ctx = { media: new Map(), keys: new Map(), refs: new Map(), imgrefs: new Map(), points: new Map(), tags: new Map() };
   const extra = [];
@@ -427,21 +444,7 @@ export async function loadRenderCtx(db, blocks, urlFor) {
   }
   const refs = blocks.map(blockRef).filter(Boolean);
   const byKind = (k) => [...new Set(refs.filter((r) => r.kind === k).map((r) => r.id))];
-  const art = byKind("article");
-  if (art.length) {
-    const rs = await db.prepare(
-      `SELECT a.id, a.section, a.kind, a.slug, a.title, a.status, b.slug AS book_slug, b.title AS book_title
-         FROM articles a LEFT JOIN articles b ON b.id = a.parent_id WHERE a.id IN (${art.map(() => "?").join(",")})`
-    ).bind(...art).all();
-    for (const r of rs.results ?? []) {
-      ctx.refs.set(`article:${r.id}`, {
-        title: r.book_title ? `${r.book_title} ${r.title}` : r.title,
-        href: refHref("article", r),
-        kindLabel: r.section === "library" ? r.book_title ?? "자료실" : "소개",
-        visible: r.status === "published"
-      });
-    }
-  }
+  await loadArticleRefs(db, ctx, byKind("article"));
   const pl = byKind("place");
   if (pl.length) {
     const rs = await db.prepare(`SELECT id, kind, slug, name, status FROM places WHERE id IN (${pl.map(() => "?").join(",")})`).bind(...pl).all();
@@ -536,11 +539,18 @@ const INLINE_LINK_RE = /\[([^\[\]\n]+)\]\((\/(?!\/)[^\s()<>"]*)\)/g;
 const inlineLinks = (html) => html.replace(INLINE_LINK_RE, (_, label, href) => `<a href="${href}">${label}</a>`);
 /** 검색·발췌용 글자 — 링크 표기는 문구만 */
 const stripInlineLinks = (t) => (t ?? "").replace(INLINE_LINK_RE, "$1");
-/** 텍스트 블록 — 주석 문단에는 앵커 id, 본문 속 [n] 은 주석 서랍을 여는 위첨자, [문구](/경로) 는 사이트 링크 */
-function textParas(t, notes) {
+/** 텍스트 블록 — 주석 문단에는 앵커 id, 본문 속 [n] 은 주석 서랍을 여는 위첨자, [문구](/경로) 는 사이트 링크.
+ *  links: 이 블록의 엔진 연결(link/render.ts) — 글 문단·출처 목록·주석 문단의 인용 표기를 서랍 링크로 감싼다(설계 6.2) */
+const TEXT_LINK_FIELDS = new Set(["text", "list", "note"]);
+function textParas(t, notes, links = null, ctx = null) {
+  let tags = [];
+  if (links?.length) ({ text: t, tags } = markLinks(t, links, TEXT_LINK_FIELDS, ctx, blockedRanges(t, INLINE_LINK_RE)));
+  return restoreMarks(textParasPlain(t, notes), tags);
+}
+function textParasPlain(t, notes) {
   if (!notes.size) return splitParas(t).map((p) => `<p>${inlineLinks(esc(p)).replace(/\n/g, "<br>")}</p>`).join("");
   return splitParas(t).map((p) => {
-    const m = NOTE_RE.exec(p);
+    const m = NOTE_RE.exec(unmarked(p));
     const n = m ? String(Number(m[1])) : "";
     if (m && notes.has(n)) return `<p class="fn-note" id="fn-${n}">${esc(p).replace(/\n/g, "<br>")}</p>`;
     const body = inlineLinks(esc(p)).replace(/\[(\d{1,3})\]/g, (all, d) => {
@@ -567,6 +577,7 @@ export function markerSpan(p) {
   const doc = p.icon === "doc";
   return `<span class="ph-mk${doc ? " is-doc" : ""}" style="background:${esc(doc ? "#fff" : p.color ?? "#7A8592")}" aria-hidden="true"><svg viewBox="0 -960 960 960" width="18" height="18"><path fill="currentColor" d="${iconPath(p.icon)}"/></svg></span>`;
 }
+const SOURCE_LINK_FIELDS = new Set(["source"]);
 export function renderBlocks(blocks, ctx) {
   const notes = noteNumbers(blocks);
   return blocks.map((b, i) => {
@@ -577,7 +588,7 @@ export function renderBlocks(blocks, ctx) {
       return `<h3 class="blk blk-heading"${idAttr}>${esc(b.text ?? "")}</h3>`;
     }
     if (b.type === "text") {
-      return `<section class="blk blk-text"${idAttr}>${b.text ? textParas(b.text, notes) : ""}</section>`;
+      return `<section class="blk blk-text"${idAttr}>${b.text ? textParas(b.text, notes, ctx.links?.get(b.id), ctx) : ""}</section>`;
     }
     if (b.type === "verse") {
       const label = b.label ? `<h3 class="vlabel">${esc(b.label)}</h3>` : "";
@@ -595,6 +606,11 @@ export function renderBlocks(blocks, ctx) {
     }
     if (b.type === "quote") {
       let src = b.source ? esc(b.source) : "";
+      // 편집진 출처(source_ref)가 없는 인용 상자만 엔진 연결로 감싼다 — 같은 곳에 둘 X(설계 6.2-4)
+      if (!b.source_ref && b.source && ctx.links?.get(b.id)) {
+        const mk = markLinks(b.source, ctx.links.get(b.id), SOURCE_LINK_FIELDS, ctx);
+        src = restoreMarks(esc(mk.text), mk.tags);
+      }
       if (b.source_ref) {
         const r = ctx.refs.get(`${b.source_ref.kind}:${b.source_ref.id}`);
         if (r && r.visible) {
