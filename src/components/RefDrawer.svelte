@@ -11,6 +11,7 @@
   import ThemeRows from "./content/ThemeRows.svelte";
   import ThemeChip from "./content/ThemeChip.svelte";
   import PlaceMark from "./content/PlaceMark.svelte";
+  import DrawerCloseTab from "./DrawerCloseTab.svelte";
 
   interface Ref {
     kind: string;
@@ -1068,14 +1069,15 @@
       {:else}
         <strong class="sd-page">{tab === "list" ? pageListLabel : pageTitle}</strong>
       {/if}
-      <button
-        type="button"
-        class="sd-collapse"
-        title="닫기"
-        aria-label={sheet ? (canMini ? "시트 접기" : "시트 닫기") : "서랍 닫기"}
-        onclick={closeDrawer}
-      >
-        {#if sheet}
+      <!-- 시트의 접기·닫기(∨). 옆 서랍은 오른쪽 가운데 닫기(DrawerCloseTab) 하나로 닫는다 (2026-12-04 오너) -->
+      {#if sheet}
+        <button
+          type="button"
+          class="sd-collapse"
+          title="닫기"
+          aria-label={canMini ? "시트 접기" : "시트 닫기"}
+          onclick={closeDrawer}
+        >
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
             ><polyline
               points="6,9 12,15 18,9"
@@ -1086,8 +1088,8 @@
               stroke-linejoin="round"
             ></polyline></svg
           >
-        {:else}›{/if}
-      </button>
+        </button>
+      {/if}
     </header>
     {#if !mapMode && tab !== "list"}
       <nav class="sd-tabs" aria-label="서랍 탭">
@@ -1225,9 +1227,10 @@
           {#if current.card}<span class="chip">{current.card.label}</span><strong class="t"
               >{current.card.title}</strong
             >{#if current.card.title_hanja}<span class="hanja">({current.card.title_hanja})</span>{/if}{/if}
-          <button type="button" class="sd-x" aria-label="이 카드 닫기" onclick={() => closeTab(active)}
-            >✕</button
-          >
+          <!-- 카드 하나 닫기(✕)는 시트에만 — 옆 서랍은 닫기 버튼 하나(오른쪽 가운데)로 (2026-12-04 오너) -->
+          {#if sheet}<button type="button" class="sd-x" aria-label="이 카드 닫기" onclick={() => closeTab(active)}
+              >✕</button
+            >{/if}
         </div>
       {/if}
       <div
@@ -1307,6 +1310,7 @@
       {/if}
     {/if}
     {/if}
+    {#if !sheet}<DrawerCloseTab onclick={closeDrawer} />{/if}
   </aside>
 {/if}
 
