@@ -361,13 +361,19 @@ export interface BoardMeta {
   base?: string;
   /** 상위 이동 링크 */
   parent?: { href: string; label: string };
+  /** 글 주소(/community/<key>/<id>/)로 들어오면 도생광장 첫 화면에서 창으로 연다 — news: 소식 창, feed: 피드 글 창 (2026-12-04) */
+  openIn?: "news" | "feed";
+  /** 이 게시판 화면(목록·글·글쓰기·수정) 위에 둘 도생광장 탭 줄(CommunityTabs)의 켜질 탭 key */
+  communityTab?: string;
+  /** 제목 줄 오른쪽 '카카오톡 채널로 문의' 링크(KAKAO_CHANNEL_URL 이 있을 때) */
+  kakaoChannel?: boolean;
 }
 
 export const BOARDS: Record<string, BoardMeta> = {
   // 도생광장(2026-09-28 사장 결정): 공지·법종교 소식 → '소식' 하나(공지는 상단 고정 글).
   // 도생 사진·갤러리 → '오리알터' 하나(교인이 쓰는 사진·글 — 2단계에서 SNS 형식으로 바꾼다). 순서 = 탭 순서.
-  orialter: { key: "orialter", label: "오리알터", desc: "도생들이 나누는 사진과 이야기", photo: true, writeLevel: LEVEL.BELIEVER, tab: true },
-  news: { key: "news", label: "소식", desc: "법종교 공지와 소식", writeLevel: LEVEL.ADMIN, tab: true },
+  orialter: { key: "orialter", label: "오리알터", desc: "도생들이 나누는 사진과 이야기", photo: true, writeLevel: LEVEL.BELIEVER, tab: true, openIn: "feed" },
+  news: { key: "news", label: "소식", desc: "법종교 공지와 소식", writeLevel: LEVEL.ADMIN, tab: true, openIn: "news", communityTab: "news" },
   // 자료실 '기타 자료' — 정형 자료(도서·주문)가 아닌 자료는 게시물로 올린다(2026-09-28 사장 결정).
   // 지금은 운영자만 쓴다. 편집자 등급을 열면 writeLevel 을 내린다(서버 index.ts BOARD_WRITE_LEVEL 과 같이).
   etc: {
@@ -378,7 +384,7 @@ export const BOARDS: Record<string, BoardMeta> = {
     base: "/archive/etc",
     parent: { href: "/archive/", label: "자료실" },
   },
-  help: { key: "help", label: "문의", desc: "문의와 제안 — 비공개로 쓰면 글쓴이와 운영자만 봅니다" },
+  help: { key: "help", label: "문의", desc: "문의와 제안 — 비공개로 쓰면 글쓴이와 운영자만 봅니다", communityTab: "help", kakaoChannel: true },
 };
 
 /** 보드 글 경로의 기준. 자료실 게시물은 카테고리 경로(/archive/<category>) 아래에 있다. */

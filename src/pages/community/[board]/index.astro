@@ -22,9 +22,9 @@ const meta = { label: cfg.label as string, desc: (cfg.description as string) || 
 ---
 
 <Base title={meta.label} description={meta.desc} tight>
-  {board === "help" && <CommunityTabs current="help" />}
+  {known?.communityTab && <CommunityTabs current={known.communityTab} />}
   <PageTitle title={meta.label}>
-    {board === "help" && KAKAO_CHANNEL_URL && (
+    {known?.kakaoChannel && KAKAO_CHANNEL_URL && (
       <a class="kakao" href={KAKAO_CHANNEL_URL} target="_blank" rel="noopener">
         카카오톡 채널로 문의 →
       </a>
