@@ -6,13 +6,12 @@
   // 복원(2026-11-01): 배포본 SSR(Base 청크)·클라이언트(_astro/RefDrawer.*.js) 기준.
   import { onMount, tick } from "svelte";
   import { confirmNavigate } from "../lib/confirm";
-  import { pagePosition } from "../lib/page-list";
+  import { pagePosition, type PageListModel } from "../lib/page-list";
+  import PageList from "./content/PageList.svelte";
   import DotPager from "./DotPager.svelte";
   import ThemeRows from "./content/ThemeRows.svelte";
   import ThemeChip from "./content/ThemeChip.svelte";
-  import PlaceMark from "./content/PlaceMark.svelte";
   import DrawerCloseTab from "./DrawerCloseTab.svelte";
-  import VolumeHead from "./content/VolumeHead.svelte";
 
   interface Ref {
     kind: string;
@@ -33,31 +32,10 @@
   let refs = $state<Ref[]>([]);
   /** refs(자료) | feed(피드) | list(페이지 목록) */
   let tab = $state<"refs" | "feed" | "list">("refs");
-  /** group: 묶음 제목(앞 항목과 다르면 제목 줄), draft: 비공개 배지 글자 — SideList 의 data-* 를 그대로 옮긴다 (2026-11-20) */
-  let pageList = $state<
-    {
-      title: string;
-      sub: string;
-      href: string;
-      on: boolean;
-      group: string;
-      /** 권 제목 줄의 간지·연도(SideList data-group-sub) */
-      groupSub: string;
-      draft: string;
-      sep: boolean;
-      mk: { color: string; icon: string } | null;
-      th: { label: string; color: string } | null;
-    }[]
-  >([]);
-  /** 지도 테마 안 화면의 목록 — 옆 목록과 같은 번호 줄(ThemeRows) (2026-12-02) */
-  let pageTheme = $state<{
-    current: string | null;
-    head?: { title: string; href: string; on: boolean; theme: { label: string; color: string } } | null;
-    points: { id: string; name: string; color: string; icon: string; href: string | null }[] } | null>(null);
-  let pageListLabel = $state("목록");
-  /** 접는 묶음(권 묶음 책 차례, SideList data-fold-groups) — 펼친 묶음 이름. 처음엔 지금 글의 묶음만 (2026-12-03) */
-  let pageFold = $state(false);
-  let foldOpen = $state<Record<string, boolean>>({});
+  /** 페이지 목록 — 옆 목록(SideList)이 남긴 모델(data-page-model) 그대로. 그리기는 옆 목록과 같은 PageList (2026-12-04 PR-2) */
+  let pageModel = $state<PageListModel | null>(null);
+  const pageList = $derived(pageModel?.items ?? []);
+  const pageListLabel = $derived(pageModel?.label ?? "목록");
   let narrow = $state(false);
   /** 페이지 목록 탭은 좁은 화면에서만(넓으면 옆에 목록이 있다) */
   const showList = $derived(pageList.length > 0 && narrow);
@@ -76,8 +54,7 @@
   );
   /** 목록에서 지금 글의 위치 — '창교 1/4' (묶음이 없으면 '3/12') */
   /** 목록이 한 쪽만 싣는 경우(보관함 글) 전체 위치를 목록 요소가 직접 준다 — data-list-pos (2026-12-02) */
-  let pageListPos = $state("");
-  const listPos = $derived(pageListPos || pagePosition(pageList));
+  const listPos = $derived(pageModel?.pos || pagePosition(pageList));
 
   // ── 페이지 피드 ──
   let feedTarget = $state<{ kind: string; id: string; title: string } | null>(null);
@@ -827,30 +804,10 @@
     mapPage = !!document.querySelector("[data-drawer-sheet]");
     // 옆 목록(SideList)을 좁은 화면에서는 서랍 '목록' 탭으로
     const list = document.querySelector<HTMLElement>("[data-page-list]");
-    if (list) {
-      pageListLabel = list.dataset.listLabel ?? "목록";
-      pageListPos = list.dataset.listPos ?? "";
-      // 머리 줄(책 이름·책 메인)은 목록 항목이 아니다 — 위치(1/10) 계산에서 뺀다
-      pageList = [...list.querySelectorAll<HTMLAnchorElement>("a[href]:not([data-list-head])")].map((a) => ({
-        title: a.dataset.title ?? a.textContent?.trim() ?? "",
-        sub: a.dataset.sub ?? "",
-        href: a.getAttribute("href") ?? "",
-        on: a.classList.contains("on"),
-        group: a.dataset.group ?? "",
-        groupSub: a.dataset.groupSub ?? "",
-        draft: a.dataset.draft ?? "",
-        sep: a.dataset.sep !== undefined,
-        mk: a.dataset.mkIcon ? { color: a.dataset.mkColor ?? "", icon: a.dataset.mkIcon } : null,
-        th: a.dataset.themeLabel ? { label: a.dataset.themeLabel, color: a.dataset.themeColor ?? "" } : null,
-      }));
-      pageFold = list.dataset.foldGroups !== undefined;
-      const curGroup = pageList.find((p) => p.on)?.group;
-      if (pageFold && curGroup) foldOpen = { [curGroup]: true };
-      try {
-        pageTheme = list.dataset.themePoints ? JSON.parse(list.dataset.themePoints) : null;
-      } catch {
-        pageTheme = null;
-      }
+    try {
+      pageModel = list?.dataset.pageModel ? JSON.parse(list.dataset.pageModel) : null;
+    } catch {
+      pageModel = null;
     }
     const mqNarrow = window.matchMedia("(max-width: 860px)");
     const syncNarrow = () => (narrow = mqNarrow.matches);
@@ -1116,42 +1073,8 @@
     {/if}
     {#if tab === "list" && showList}
       <div class="sd-body sd-pagelist">
-        {#if pageTheme}
-          <!-- 지도 테마 안 화면: 옆 목록·지도 시트 첫 쪽과 같은 번호 줄 -->
-          <!-- 지도 테마 안 화면: 테마 머리 줄 + 번호 줄 — 옆 목록·본문 아래·지도 서랍과 같은 ThemeRows -->
-          <div class="pl-theme" aria-label={pageListLabel}>
-            <ThemeRows points={pageTheme.points} current={pageTheme.current} head={pageTheme.head} direct boxed />
-          </div>
-        {:else}
-        <ul aria-label={pageListLabel}>
-          {#each pageList as it, i (it.href)}
-            {#if it.group && it.group !== pageList[i - 1]?.group}
-              {#if pageFold}
-                <li class="grp fold">
-                  <button type="button" aria-expanded={!!foldOpen[it.group]} onclick={() => (foldOpen[it.group] = !foldOpen[it.group])}>
-                    <VolumeHead title={it.group} sub={it.groupSub} />
-                    <svg class="fchev" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"
-                      ><path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
-                      ></path></svg
-                    >
-                  </button>
-                </li>
-              {:else}
-                <li class="grp" aria-hidden="true">{it.group}</li>
-              {/if}
-            {/if}
-            <li class:sep={it.sep} hidden={pageFold && !!it.group && !foldOpen[it.group]}>
-              <a href={it.href} data-direct="" aria-current={it.on ? "page" : undefined} class:on={it.on}>
-                {#if it.mk}<PlaceMark color={it.mk.color} icon={it.mk.icon} />{/if}
-                {#if it.th}<ThemeChip label={it.th.label} color={it.th.color} />{/if}
-                <span class="t">{it.title}</span>
-                {#if it.sub}<span class="sub">{it.sub}</span>{/if}
-                {#if it.draft}<span class="draft">{it.draft}</span>{/if}
-              </a>
-            </li>
-          {/each}
-        </ul>
-        {/if}
+        <!-- 옆 목록(PC)과 같은 부품·같은 모델 — 머리 줄·묶음·배지·› 모두 같다 (2026-12-04 PR-2) -->
+        {#if pageModel}<PageList model={pageModel} direct bare />{/if}
       </div>
     {:else if tab === "feed" && feedTarget}
       <div class="sd-body sd-feed">
@@ -1330,95 +1253,6 @@
     from {
       opacity: 0;
     }
-  }
-  .sd-pagelist ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .sd-pagelist li + li {
-    border-top: 1px solid var(--color-rule);
-  }
-  /* 묶음 사이 구분선 — 옆 목록(SideList)의 sep 과 같게 */
-  .sd-pagelist li.sep {
-    border-top-color: var(--color-faint);
-  }
-  .sd-pagelist .grp {
-    padding: 9px 12px 5px;
-    background: var(--color-surface-2);
-    color: var(--color-muted);
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-  /* 접는 묶음 제목 줄 — 옆 목록(SideList)과 같은 줄, 화살표는 SelectMenu 와 같다 */
-  .sd-pagelist .grp.fold {
-    padding: 0;
-  }
-  .sd-pagelist .grp.fold button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 9px 12px;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    letter-spacing: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .sd-pagelist .fchev {
-    flex: none;
-    margin-left: auto;
-    transition: transform 0.18s ease;
-  }
-  .sd-pagelist [aria-expanded="true"] > .fchev {
-    transform: rotate(180deg);
-  }
-  /* 비공개 배지 — DraftBadge 와 같은 모양 */
-  .sd-pagelist .draft {
-    flex: none;
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--color-primary-bg);
-    color: var(--color-primary);
-    font-size: 0.72rem;
-    font-weight: 600;
-    line-height: 1.5;
-    white-space: nowrap;
-  }
-  .sd-pagelist a {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 46px;
-    padding: 0 12px;
-    color: var(--color-ink);
-  }
-  .sd-pagelist a .t {
-    flex: none;
-    font-weight: 600;
-  }
-  .sd-pagelist a .sub {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--color-muted);
-    font-size: 0.88em;
-  }
-  .sd-pagelist a.on {
-    background: var(--color-primary-bg);
-    box-shadow: inset 3px 0 0 var(--color-primary);
-    color: var(--color-primary);
-  }
-  .sd-pagelist a.on .t {
-    font-weight: 700;
-  }
-  .sd-pagelist a.on .sub {
-    color: inherit;
   }
   .sd-fab {
     position: fixed;
@@ -1705,6 +1539,10 @@
     flex: 1;
     overflow: auto;
     padding: 12px 14px 24px;
+  }
+  /* 목록 시트: 시트가 그릇 — 목록 줄이 시트 폭 그대로(바깥 여백 없음, 2026-12-04 오너) */
+  .sd-body.sd-pagelist {
+    padding: 0;
   }
   .sd-slides {
     position: relative;

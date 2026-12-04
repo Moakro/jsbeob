@@ -1,87 +1,18 @@
 ---
-import DraftBadge from "./DraftBadge.astro";
-import PlaceMark from "./PlaceMark.svelte";
-import ThemeChip from "./ThemeChip.svelte";
-import ThemeRows from "./ThemeRows.svelte";
-import VolumeHead from "./VolumeHead.svelte";
-// items[].group: 앞 항목과 다르면 그 앞에 묶음 제목 줄을 넣는다(소개 전체 목록, 2026-11-20). draftLabel: 배지 글자.
-// sep: 그 줄 위에 구분선(묶음 이름 없이 나눌 때 — 자료실 장소 목록, 2026-12-02)
-// head: 목록 맨 위의 머리 줄 {title, hanja, href} — 책 차례에서 책 이름·책 메인 링크 (2026-11-21)
-// marker: 장소 줄 앞 지도 마커 표시(PlaceMark), theme: 테마 줄 제목 앞 지도 테마 칩(ThemeChip) — 장소 탭 목록과 같은 줄 (2026-12-02)
-// themePoints: 지도 테마 안 화면 — 목록 대신 지도 시트 첫 쪽과 같은 번호 줄(ThemeRows, 번호 = 지도 마커 번호), themeCurrent = 지금 장소 id.
-//   모바일 목록 시트(RefDrawer)도 data-theme-points 로 같은 ThemeRows 를 그린다.
-//   themeHead: 번호 줄 위 테마 줄 {title, href, on, theme:{label,color}} — 장소 탭 목록의 테마 줄과 같은 줄 (2026-12-02)
+// 옆 목록(PC) — 그리기는 PageList 하나(모바일 목록 시트와 같은 부품·같은 모델, 2026-12-04 부품 통합 PR-2).
+// 여기서는 모델을 만들고(lib/page-list.ts pageListModel), 옆에 붙이기(sticky)와 서버 그림의 접기만 맡는다.
+// 모델은 data-page-model(JSON)로 남겨 좁은 화면 아래 막대(RefDrawer)가 같은 목록을 시트로 그린다.
+// items[]: { title, hanja?, sub?, href, on?, draft?, group?, groupSub?, fold?, sep?, marker?, theme? } — 뜻은 page-list.ts PageModelItem
+// head: 책 차례 머리 줄 {title, hanja, href}. draftLabel: 비공개 배지 글자(기본 '작성 중').
+// themePoints(+themeCurrent·themeHead): 지도 테마 안 화면 — 줄 대신 테마 목록(ThemeRows)
+import PageList from "./PageList.svelte";
+import { pageListModel } from "../../lib/page-list";
 const { label, items = [], draftLabel, head = null, themePoints = null, themeCurrent = null, themeHead = null } = Astro.props;
-// fold(항목): 그 묶음을 접는다 — 지금 글이 든 묶음만 펼치고, 묶음 제목 줄을 누르면 펼침/접힘(권 묶음 책 차례, 2026-12-03).
-//   펼침 화살표는 SelectMenu 의 아래 화살표(열리면 뒤집힘)와 같다. 상태는 페이지 안에서만.
-const fold = items.some((s) => s.fold);
-const openGroup = items.find((s) => s.on)?.group;
-const themeData = themePoints
-  ? JSON.stringify({ current: themeCurrent, head: themeHead, points: themePoints.map(({ id, name, color, icon, href }) => ({ id, name, color, icon, href })) })
-  : void 0;
+const model = pageListModel({ label, items, head, draftLabel, themePoints, themeCurrent, themeHead });
 ---
 
-<aside class="side" aria-label={label} data-page-list data-list-label={label} data-theme-points={themeData} data-fold-groups={fold ? "" : void 0}>
-  {themePoints ? (
-    <div class="list th">
-      {/* 테마 머리 줄 + 번호 줄 = ThemeRows 하나(본문 아래·지도 서랍·모바일 목록 시트와 같은 모양, 2026-12-04) */}
-      <ThemeRows points={themePoints} current={themeCurrent} head={themeHead} boxed />
-    </div>
-  ) : (
-  <ul class="list">
-    {head && (
-      <li class="head">
-        <a href={head.href} data-list-head>
-          <span class="t">{head.title}</span> {head.hanja && <span class="hanja">{head.hanja}</span>}
-          <span class="hd-go">책 메인 ›</span>
-        </a>
-      </li>
-    )}
-    {items.map((s, i) => (
-      <>
-      {s.group && s.group !== items[i - 1]?.group && (
-        s.fold ? (
-          <li class="grp fold">
-            <button type="button" aria-expanded={s.group === openGroup ? "true" : "false"} data-fold={s.group}>
-              <VolumeHead title={s.group} sub={s.groupSub} />
-              <svg class="fchev" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-            </button>
-          </li>
-        ) : (
-          <li class="grp" aria-hidden="true">{s.group}</li>
-        )
-      )}
-      <li class:list={[{ sep: s.sep && i > 0 }]} data-fold-of={s.fold ? s.group : void 0} hidden={s.fold && s.group !== openGroup}>
-        {" "}
-        <a
-          href={s.href}
-          class:list={[{ on: s.on, "has-draft": s.draft }]}
-          aria-current={s.on ? "page" : void 0}
-          data-title={s.title}
-          data-sub={s.sub ?? s.hanja ?? ""}
-          data-group={s.group ?? void 0}
-          data-group-sub={s.groupSub || void 0}
-          data-sep={s.sep && i > 0 ? "" : void 0}
-          data-draft={s.draft ? (draftLabel ?? "작성 중") : void 0}
-          data-mk-color={s.marker?.color}
-          data-mk-icon={s.marker?.icon}
-          data-theme-label={s.theme?.label}
-          data-theme-color={s.theme?.color}
-        >
-          {" "}
-          {s.marker && <PlaceMark color={s.marker.color} icon={s.marker.icon} />}
-          {s.theme && <ThemeChip label={s.theme.label} color={s.theme.color} />}
-          <span class="t">{s.title}</span> {s.hanja && <span class="hanja">{s.hanja}</span>}{" "}
-          {s.draft && <DraftBadge label={draftLabel} />} {s.sub && <span class="sub">{s.sub}</span>}{" "}
-          <span class="chev" aria-hidden="true">
-            ›
-          </span>{" "}
-        </a>{" "}
-      </li>
-      </>
-    ))}
-  </ul>
-  )}
+<aside class="side" aria-label={label} data-page-list data-page-model={JSON.stringify(model)}>
+  <PageList model={model} />
 </aside>
 <script>
   // 복원: 배포본 번들(압축)에서 되살린 스크립트 — 변수 이름은 압축 결과 그대로다.
@@ -116,129 +47,6 @@ const themeData = themePoints
   }
   :global(.subtabs) ~ :global(*) .side {
     margin-top: 22px;
-  }
-  .list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--color-rule);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
-    overflow: hidden;
-  }
-  .list li + li {
-    border-top: 1px solid var(--color-rule);
-  }
-  /* 묶음 사이 구분선 — 자료실 장소 탭(LibRows 묶음 사이 선)과 같은 색 */
-  .list li.sep {
-    border-top-color: var(--color-faint);
-  }
-  .list .head a {
-    background: var(--color-surface-2);
-    min-height: 48px;
-  }
-  .list .head .t {
-    font-weight: 700;
-  }
-  .list .head .hd-go {
-    margin-left: auto;
-    color: var(--color-muted);
-    font-size: 0.8rem;
-  }
-  .list .head a:hover .hd-go {
-    color: var(--color-primary);
-  }
-  .list .grp {
-    padding: 9px 14px 5px;
-    background: var(--color-surface-2);
-    color: var(--color-muted);
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-  .list .grp.fold {
-    padding: 0;
-  }
-  .list .grp.fold button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 9px 14px;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    letter-spacing: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .list .grp.fold button:hover {
-    color: var(--color-primary);
-  }
-  .fchev {
-    flex: none;
-    margin-left: auto;
-    transition: transform 0.18s ease;
-  }
-  [aria-expanded="true"] > .fchev {
-    transform: rotate(180deg);
-  }
-  .list a {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 0 14px;
-    color: var(--color-ink);
-  }
-  .list a:hover {
-    background: var(--color-surface-2);
-  }
-  .list a:hover .t {
-    color: var(--color-primary);
-  }
-  .list a.on {
-    background: var(--color-primary-bg);
-    box-shadow: inset 3px 0 0 var(--color-primary);
-    color: var(--color-primary);
-  }
-  .list a.on .t {
-    font-weight: 700;
-  }
-  /* 긴 제목(미디어 영상 등)은 줄임표 — 짧은 제목은 예전과 같다 (2026-12-02) */
-  .t {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
-  }
-  .hanja {
-    color: var(--color-muted);
-    font-size: 0.82em;
-  }
-  .sub {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--color-muted);
-    font-size: 0.88em;
-  }
-  .list a.on .sub {
-    color: inherit;
-  }
-  .chev {
-    flex: none;
-    margin-left: auto;
-    color: var(--color-muted);
-    font-size: 1.1rem;
-    line-height: 1;
-  }
-  .list a.on .chev {
-    color: var(--color-primary);
   }
   @media (min-width: 861px) {
     .side {

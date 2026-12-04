@@ -1,23 +1,8 @@
 ---
+// 비공개·작성 중 배지 — 구현은 DraftBadge.svelte 한 곳(옆 목록·목록 시트와 같은 배지, 2026-12-04). 서버에서만 그린다.
 // label: 기본 "작성 중" — 소개 메인은 "비공개" (2026-11-20)
+import DraftBadgeView from "./DraftBadge.svelte";
 const { label = "작성 중" } = Astro.props;
 ---
 
-<span class="draft-badge">{label}</span>
-
-<style>
-  .draft-badge {
-    display: inline-block;
-    flex: none;
-    margin-left: 6px;
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--color-primary-bg);
-    color: var(--color-primary);
-    font-size: 0.72rem;
-    font-weight: 600;
-    line-height: 1.5;
-    vertical-align: 2px;
-    white-space: nowrap;
-  }
-</style>
+<DraftBadgeView label={label} />

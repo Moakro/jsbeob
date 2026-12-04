@@ -513,7 +513,18 @@ try {
     const r = await fetch(SITE + p, { redirect: "manual" });
     return { status: r.status, loc: r.headers.get("location"), html: r.status === 200 ? await r.text() : "" };
   };
-  const cur = (h) => (h.match(/<a [^>]*aria-current="page"[^>]*data-title="([^"]*)"/) ?? [])[1] ?? null;
+  // 옆 목록 모델(SideList data-page-model JSON, 2026-12-04 PR-2) — 옆 목록·모바일 목록 시트가 같은 모델로 그린다
+  const modelOf = (h) => {
+    const m = h.match(/data-page-model="([^"]*)"/);
+    if (!m) return null;
+    try {
+      return JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+    } catch {
+      return null;
+    }
+  };
+  // 지금 줄: 옆 목록 모델의 on 줄(없으면 화면의 aria-current 링크)
+  const cur = (h) => modelOf(h)?.items?.find((i) => i.on)?.title ?? (h.match(/<a [^>]*aria-current="page"[^>]*data-title="([^"]*)"/) ?? [])[1] ?? null;
   // 덮어쓰기는 테마마다 — 테마 1 의 B 만 소개 글로 덮어썼다(테마 2 의 B 는 연결 자료가 없어 페이지 없음)
   for (const [label, slug, post, order, bPage] of [
     ["테마 1", `시험테마-${stamp}`, pAdm, [pB, pA], true],
@@ -529,9 +540,10 @@ try {
     // 2026-12-02 오너 결정: 테마 안 옆 목록 = 맨 위 테마 줄(지도 테마 칩 + 소개 글 제목, 누르면 소개 화면) + 그 테마 장소 번호 줄(ThemeRows). 제목 앞 지도 테마 칩(ThemeChip)
     const sideOf = (h) => h.slice(h.indexOf("data-page-list"), h.indexOf("</aside>", h.indexOf("data-page-list")));
     const chipOf = (h) => (h.match(/class="th-chip is-btn[^"]*" href="([^"]*)"[^>]*>(?:<!--[^>]*-->)?<span class="dot[^"]*"[^>]*><\/span>(?:<!--[^>]*-->)?([^<]*)</) ?? []).slice(1);
-    const themeSide = (h) =>
-      sideOf(h).includes("data-theme-points") && sideOf(h).includes("th-rows") &&
-      new RegExp(`href="${href}"[^>]*data-title="${th?.post?.title}"[^>]*data-theme-label="${th?.name}"`).test(sideOf(h));
+    const themeSide = (h) => {
+      const m = modelOf(sideOf(h));
+      return !!m?.theme && sideOf(h).includes("th-rows") && m.theme.head?.href === href && m.theme.head?.title === th?.post?.title && m.theme.head?.theme?.label === th?.name;
+    };
     check(
       `${label}: 소개 화면 200 · 장소 탭 켜짐 · 옆 목록 = 테마 줄(지도 테마 칩 + 소개 글 제목, 지금 줄) + 테마 장소 번호 줄 · 제목 앞 테마 칩(글 화면 props)`,
       intro.status === 200 && /class="[^"]*\bon\b[^"]*"[^>]*href="\/archive\/places\/"|href="\/archive\/places\/"[^>]*aria-current="page"/.test(intro.html) && themeSide(intro.html) && cur(sideOf(intro.html)) === th?.post?.title && intro.html.includes(`data-title="시험장소A ${stamp}"`) && intro.html.includes(`href="${href}${pA}/"`) && intro.html.includes("themeChip"),
@@ -553,18 +565,18 @@ try {
   const t1 = themes.find((t) => t.key === `시험테마-${stamp}`);
   check(
     "장소 단독 페이지: 자료실 탭 줄('장소' 켜짐) · 옆 목록 = 테마 줄(지도 테마 칩 data-theme-label) + 구분선 + 장소 · 지금 장소 강조 · 이전/다음 · 번호 줄·제목 앞 테마 칩 없음",
-    solo.status === 200 && tabOn(solo.html) && cur(solo.html) === `장소자료A ${stamp}` && solo.html.includes(`data-title="${t1?.post?.title}"`) && new RegExp(`data-title="${t1?.post?.title}"[^>]*data-theme-label="${t1?.name}"`).test(solo.html) && solo.html.includes("data-sep") && solo.html.includes("data-doc-pager") && !solo.html.includes("data-theme-points") && !solo.html.includes("th-chip is-btn"),
+    solo.status === 200 && tabOn(solo.html) && cur(solo.html) === `장소자료A ${stamp}` && !!modelOf(solo.html)?.items?.some((i) => i.title === t1?.post?.title && i.theme?.label === t1?.name) && !!modelOf(solo.html)?.items?.some((i) => i.sep) && solo.html.includes("data-doc-pager") && !modelOf(solo.html)?.theme && !solo.html.includes("th-chip is-btn"),
     `${solo.status} tab=${tabOn(solo.html)} cur=${cur(solo.html)}`,
   );
   {
     const ixAll = (await call("/api/content/place-index")).data.items ?? [];
     const want = [...ixAll].sort((x, y) => String(y.created_at ?? "").localeCompare(String(x.created_at ?? ""))).map((x) => x.name);
     const side = solo.html.slice(solo.html.indexOf("data-page-list"), solo.html.indexOf("</aside>", solo.html.indexOf("data-page-list")));
-    const got = [...side.matchAll(/data-title="([^"]*)"[^>]*data-mk-color/g)].map((x) => x[1]);
+    const got = (modelOf(side)?.items ?? []).filter((i) => i.marker).map((i) => i.title);
     check("장소 단독 페이지 옆 목록: 장소 = 최근 등록순(자료실 '전체' 탭 장소 상자와 같은 규칙), 장소 줄에 지도 마커 표시", got.length > 0 && JSON.stringify(got) === JSON.stringify(want), `${JSON.stringify(got)} vs ${JSON.stringify(want)}`);
   }
   const inTheme = await site(`/archive/places/${encodeURIComponent(`시험테마-${stamp}`)}/${pA}/`);
-  check("같은 장소라도 테마 안에서는 옆 목록 = 테마 장소 번호 줄(장소 탭 목록 아님)", tabOn(inTheme.html) && cur(inTheme.html) === `시험장소A ${stamp}` && !inTheme.html.includes("data-sep") && inTheme.html.includes("data-theme-points"));
+  check("같은 장소라도 테마 안에서는 옆 목록 = 테마 장소 번호 줄(장소 탭 목록 아님)", tabOn(inTheme.html) && cur(inTheme.html) === `시험장소A ${stamp}` && !modelOf(inTheme.html)?.items?.some((i) => i.sep) && !!modelOf(inTheme.html)?.theme);
   {
     // 자료실 '전체' 탭 — 장소 상자는 오른쪽 열 '기타 자료' 위, 테마 줄은 제목 앞 지도 테마 칩(집 아이콘 아님)
     const arc = (await site("/archive/")).html;
@@ -601,8 +613,7 @@ try {
     check(
       "소개 글 없는 테마: 소개 화면 200 · 제목 = 테마 이름 · 제목 앞 테마 칩(누르면 이 화면) · 옆 목록 = 테마 줄(지금 줄) + 번호 줄 · 본문 번호 목록",
       intro3.status === 200 && intro3.html.includes(`<title>${name3}`) && JSON.stringify(chip3(intro3.html)) === JSON.stringify([href3, name3]) &&
-        new RegExp(`href="${href3}"[^>]*data-title="${name3}"[^>]*data-theme-label="${name3}"`).test(side3) && cur(side3) === name3 &&
-        side3.includes("data-theme-points") && intro3.html.includes(`href="${href3}${pA}/"`) && (intro3.html.match(/class="th-rows/g) ?? []).length >= 2,
+        modelOf(side3)?.theme?.head?.href === href3 && modelOf(side3)?.theme?.head?.title === name3 && modelOf(side3)?.theme?.head?.theme?.label === name3 && cur(side3) === name3 && intro3.html.includes(`href="${href3}${pA}/"`) && (intro3.html.match(/class="th-rows/g) ?? []).length >= 2,
       `${intro3.status} chip=${chip3(intro3.html)} cur=${cur(side3)}`,
     );
     const a3 = await site(`${href3}${pA}/`);
