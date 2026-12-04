@@ -57,14 +57,12 @@ if (theme) {
       {theme.post && <PostPreload slot="head" board={theme.post.board} id={theme.post.id} />}
       {theme.post ? (
         <div class="post-wrap">
-          <PostView client:load board={theme.post.board} id={theme.post.id} crumbs={false} themePoints={frame.points} themeChip={frame.chip} />
+          <PostView client:load board={theme.post.board} id={theme.post.id} crumbs={false} themePoints={frame.points} themeChip={frame.chip} themeHead={frame.head} />
         </div>
       ) : (
         <div class="post-wrap">
           <PageTitle title={theme.name} theme={frame.chip} />
-          <div class="rows">
-            <ThemeRows points={frame.points} />
-          </div>
+          <ThemeRows points={frame.points} head={frame.head} />
         </div>
       )}
     </ArchiveFrame>
@@ -91,10 +89,5 @@ if (theme) {
     max-width: 760px;
     margin-top: 20px;
   }
-  /* 소개 글 없는 테마: 본문 자리 = 번호 장소 목록(PC·휴대폰 모두, 옆 목록은 그대로) — 빈 본문 자리를 두지 않는다 (2026-12-04) */
-  /* 소개 본문이 없으면 번호 목록이 제목 줄 바로 아래 — 제목 밑줄과 겹선이 되지 않게 목록 윗줄·위 여백을 뺀다 */
-  .rows :global(.th-rows) {
-    margin-top: 0;
-    border-top: 0;
-  }
+  /* 소개 글 없는 테마: 본문 자리 = 테마 목록(모든 테마 쪽과 같은 ThemeRows). 제목 밑줄과의 겹선은 ThemeRows 가 뺀다 */
 </style>

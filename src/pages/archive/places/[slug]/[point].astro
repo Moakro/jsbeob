@@ -69,11 +69,11 @@ const description = (place ?? about)?.summary ?? void 0;
   {
     page.type === "post" ? (
       <div class="post-wrap">
-        <PostView client:load board={page.board} id={page.id} crumbs={false} themePoints={frame.points} themeCurrent={point.id} themeChip={frame.chip} />
+        <PostView client:load board={page.board} id={page.id} crumbs={false} themePoints={frame.points} themeCurrent={point.id} themeChip={frame.chip} themeHead={frame.head} />
       </div>
     ) : (
       <div class="rows">
-        <ThemeRows points={frame.points} current={point.id} />
+        <ThemeRows points={frame.points} current={point.id} head={frame.head} />
       </div>
     )
   }
@@ -87,10 +87,5 @@ const description = (place ?? about)?.summary ?? void 0;
   .post-wrap {
     margin-top: 20px;
   }
-  /* 본문 아래 번호 장소 목록 — 넓은 화면(>860px)은 오른쪽 옆 목록과 같아 숨긴다 (2026-12-02) */
-  @media (min-width: 861px) {
-    .rows {
-      display: none;
-    }
-  }
+  /* 본문 아래 테마 목록 — PC·휴대폰 모두(옆 목록과 함께, 2026-12-04 오너) */
 </style>

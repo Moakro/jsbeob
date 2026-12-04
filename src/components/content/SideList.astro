@@ -23,25 +23,8 @@ const themeData = themePoints
 <aside class="side" aria-label={label} data-page-list data-list-label={label} data-theme-points={themeData} data-fold-groups={fold ? "" : void 0}>
   {themePoints ? (
     <div class="list th">
-      {themeHead && (
-        <ul class="th-head">
-          <li>
-            <a
-              href={themeHead.href}
-              class:list={[{ on: themeHead.on }]}
-              aria-current={themeHead.on ? "page" : void 0}
-              data-title={themeHead.title}
-              data-theme-label={themeHead.theme.label}
-              data-theme-color={themeHead.theme.color}
-            >
-              <ThemeChip label={themeHead.theme.label} color={themeHead.theme.color} />
-              <span class="t">{themeHead.title}</span>
-              <span class="chev" aria-hidden="true">›</span>
-            </a>
-          </li>
-        </ul>
-      )}
-      <ThemeRows points={themePoints} current={themeCurrent} />
+      {/* 테마 머리 줄 + 번호 줄 = ThemeRows 하나(본문 아래·지도 서랍·모바일 목록 시트와 같은 모양, 2026-12-04) */}
+      <ThemeRows points={themePoints} current={themeCurrent} head={themeHead} boxed />
     </div>
   ) : (
   <ul class="list">
@@ -140,25 +123,6 @@ const themeData = themePoints
     border-radius: var(--radius-md);
     background: var(--color-surface);
     overflow: hidden;
-  }
-  /* 지도 테마 번호 줄(ThemeRows)을 옆 목록 상자 안에 — 줄 높이·여백만 상자에 맞춘다 */
-  .list.th :global(.th-rows) {
-    margin: 0;
-    border-top: 0;
-  }
-  .th-head {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    border-bottom: 1px solid var(--color-rule);
-  }
-  .list.th :global(.th-rows li:last-child) {
-    border-bottom: 0;
-  }
-  .list.th :global(.th-rows a),
-  .list.th :global(.th-rows .row) {
-    min-height: 44px;
-    padding: 6px 14px 6px 11px;
   }
   .list li + li {
     border-top: 1px solid var(--color-rule);
