@@ -14,32 +14,23 @@
   };
 </script>
 
-<div class="tabs" role="tablist" aria-label={`${label} 보기`}>
-  <a href={`${base}/`} role="tab" aria-selected={mine === false} class:on={mine === false} onclick={(e) => pick(e, false)}
+<div class="tabs tabline" role="tablist" aria-label={`${label} 보기`}>
+  <a href={`${base}/`} role="tab" aria-selected={mine === false} onclick={(e) => pick(e, false)}
     >전체 {label}</a
   >
-  <a href={`${base}/?mine=1`} role="tab" aria-selected={mine === true} class:on={mine === true} onclick={(e) => pick(e, true)}
+  <a href={`${base}/?mine=1`} role="tab" aria-selected={mine === true} onclick={(e) => pick(e, true)}
     >내 {label}</a
   >
 </div>
 
 <style>
+  /* 줄 배치·여백만 — 글자·켜진 탭 밑줄 모양은 공용 .tabline(global.css, 도생광장 탭 줄과 같음) */
   .tabs {
     display: flex;
     gap: 0;
     margin-bottom: 16px;
-    border-bottom: 1px solid var(--color-rule);
   }
   .tabs a {
     padding: 10px 16px;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-    color: var(--color-muted);
-    font-weight: 600;
-    text-decoration: none;
-  }
-  .tabs a.on {
-    color: var(--color-primary);
-    border-bottom-color: var(--color-primary);
   }
 </style>

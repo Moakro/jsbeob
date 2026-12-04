@@ -1084,3 +1084,38 @@ a.old-badge:focus-visible {
     background-position: 100% 50%;
   }
 }
+
+/* ── 밑줄형 탭 줄 (2026-12-04, 부품 통합 ⑦) ──
+   도생광장 탭 줄(CommunityTabs)·'전체 | 내 글'(BoardMineTabs)이 같은 모양을 쓴다(줄 배치·높이는 각 부품).
+   켜진 탭 = aria-selected="true". 모양은 아래 변수 네 개로만 정한다:
+     안 A(기본, 도생광장 탭 줄 모양): 진한 글자 굵게 + 3px 진한 밑줄(가장자리 14% 안쪽)
+     안 B('내 글' 탭 모양):          --tabline-on: var(--color-primary); --tabline-bar: 2px; --tabline-on-weight: 600; --tabline-inset: 0 */
+:root {
+  --tabline-on: var(--color-ink);
+  --tabline-bar: 3px;
+  --tabline-on-weight: 700;
+  --tabline-inset: 14%;
+}
+.tabline {
+  border-bottom: 1px solid var(--color-rule);
+}
+.tabline > a {
+  position: relative;
+  color: var(--color-muted);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tabline > a[aria-selected="true"] {
+  color: var(--tabline-on);
+  font-weight: var(--tabline-on-weight);
+}
+.tabline > a[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: var(--tabline-inset);
+  right: var(--tabline-inset);
+  bottom: -1px;
+  height: var(--tabline-bar);
+  background: var(--tabline-on);
+}
