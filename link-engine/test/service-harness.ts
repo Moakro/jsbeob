@@ -76,6 +76,9 @@ export async function startService(opts: { name?: string; args?: string[] } = {}
     const i = out.indexOf("[");
     return i >= 0 ? (JSON.parse(out.slice(i))[0]?.results ?? []) : [];
   };
+  // wrangler dev 번들 임시 폴더(service/.wrangler/tmp/<dev-…>)는 시험 파일끼리 함께 쓰는 곳이라 이 인스턴스가 만든 것만 지운다(동시에 시작하면 구분이 안 되므로 test:link 는 파일을 차례로 돈다)
+  const TMP = path.join(SERVICE, ".wrangler", "tmp");
+  const tmpBefore = new Set(fs.existsSync(TMP) ? fs.readdirSync(TMP) : []);
   const port = await freePort();
   const inspector = await freePort();
   const child: ChildProcess = spawn(
@@ -134,7 +137,7 @@ export async function startService(opts: { name?: string; args?: string[] } = {}
         }
       }
       if (!process.env.LINK_SERVICE_KEEP) fs.rmSync(state, { recursive: true, force: true });
-      fs.rmSync(path.join(SERVICE, ".wrangler", "tmp"), { recursive: true, force: true }); // wrangler dev 번들 임시 폴더
+      for (const d of fs.existsSync(TMP) ? fs.readdirSync(TMP) : []) if (!tmpBefore.has(d)) fs.rmSync(path.join(TMP, d), { recursive: true, force: true });
     },
   };
 }
