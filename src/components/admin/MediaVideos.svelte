@@ -37,6 +37,21 @@
   }
   onMount(load);
 
+  /** 지금 새로고침 — 유튜브에서 다시 받아 캐시·공개 화면에 바로 반영하고, 받은 목록으로 다시 그린다 */
+  async function refresh() {
+    msg = null;
+    busy = "refresh";
+    try {
+      const r = await adminApi.refreshMediaVideos();
+      videos = r.videos;
+      error = null;
+    } catch (e) {
+      msg = { tone: "err", text: e instanceof Error ? e.message : "영상 목록을 불러오지 못했습니다" };
+    } finally {
+      busy = null;
+    }
+  }
+
   async function save(v: any, patch: { featured?: boolean; hidden?: boolean }) {
     msg = null;
     busy = v.id;
@@ -59,7 +74,11 @@
 
 <div class="head">
   <p class="dim">유튜브 채널에 올린 영상이 자동으로 들어옵니다. 대표 영상은 메인 맨 앞 큰 자리에 나옵니다.</p>
-  <a class="btn btn-ghost" href={channelUrl} target="_blank" rel="noopener">유튜브 채널 ↗</a>
+  <span class="acts"
+    ><button type="button" class="btn btn-ghost" disabled={loading || busy !== null} onclick={refresh}
+      >{busy === "refresh" ? "새로고침 중…" : "지금 새로고침"}</button
+    ><a class="btn btn-ghost" href={channelUrl} target="_blank" rel="noopener">유튜브 채널 ↗</a></span
+  >
 </div>
 {#if msg}<p class={`msg ${msg.tone}`}>{msg.text}</p>{/if}
 {#if loading}
@@ -127,10 +146,20 @@
 <style>
   .head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 12px;
     margin-bottom: 12px;
+  }
+  .head .dim {
+    flex: 1 1 260px;
+  }
+  .acts {
+    flex: none;
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
   }
   .lineup {
     display: grid;
