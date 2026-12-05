@@ -2,6 +2,7 @@
 // 복원: 2026-11-01 배포본(jsbeob-api-preview) 번들에서 복원. 원본 TS 타입 정보는 번들에서 사라져
 // 대부분 생략되었다(tsconfig strict:false). 동작은 배포본과 같다.
 import { s } from "./blocks";
+import { bumpPageCache } from "./link/hook";
 
 async function loadSettings(env) {
   const rs = await env.DB.prepare("SELECT video_id, featured, hidden FROM media_videos").all();
@@ -43,6 +44,7 @@ export async function handleMedia(req, env, path, ctx) {
     const admin = await ctx.adminUser(req);
     if (!admin) return json({ error: "운영자만 사용할 수 있습니다" }, 403);
     if (path === "/api/admin/media-videos" && m === "GET") return adminVideos(env);
+    if (path === "/api/admin/media-videos/refresh" && m === "POST") return adminRefresh(env);
     const r = path.match(/^\/api\/admin\/media-videos\/([\w-]{11})$/);
     if (r && m === "PUT") return adminSaveVideo(req, env, r[1], admin.id);
     return json({ error: "not found" }, 404);
@@ -77,6 +79,47 @@ async function adminVideos(env) {
     return json({ error: "유튜브 영상 목록을 불러오지 못했습니다", detail: e instanceof Error ? e.message : String(e) }, 502);
   }
 }
+/** 지금 새로고침 — 실제로 쓰는 목록(long: 공개 목록·첫 화면·관리 화면)을 유튜브에서 다시 받아 캐시를 새 값으로 채우고,
+ *  쓰지 않는 종류(shorts·all)는 fresh 사본만 지워 다음 요청 때 새로 받게 한다(실패하면 7일 stale 사본이 그대로 쓰인다).
+ *  이어 비회원 페이지 캐시 버전을 올린다. 다시 받기에 실패하면 캐시는 그대로 두고 502. */
+async function adminRefresh(env) {
+  const cid = env.YOUTUBE_CHANNEL_ID ?? "";
+  if (!ID_RE.test(cid)) return json({ error: "유튜브 채널이 설정되지 않았습니다" }, 503);
+  let all;
+  try {
+    all = await refetchVideos(env, cid, "long");
+  } catch (e) {
+    return json({ error: "유튜브 영상 목록을 불러오지 못했습니다", detail: e instanceof Error ? e.message : String(e) }, 502);
+  }
+  await Promise.all(["shorts", "all"].map((t) => dropFresh(env, cid, t)));
+  await bumpPageCache(env);
+  const settings = await loadSettings(env);
+  return json({
+    channel: { id: cid, url: `https://www.youtube.com/channel/${cid}` },
+    videos: all.map((v) => ({ ...v, featured: !!settings.get(v.id)?.featured, hidden: !!settings.get(v.id)?.hidden }))
+  });
+}
+/** 강제로 다시 받는다. 옛 값(stale)으로 돌아왔으면(=다시 받기 실패) 오류로 알린다 */
+async function refetchVideos(env, cid, type) {
+  const key = env.YOUTUBE_API_KEY?.trim();
+  if (key) {
+    try {
+      return await fetchFresh(() => fetchPlaylist(key, uploadsPlaylist(cid, type)), ytApiKeys(uploadsPlaylist(cid, type)), JSON.stringify, "application/json");
+    } catch (e) {
+      console.warn("YouTube Data API 실패 — RSS로 대신함:", e instanceof Error ? e.message : e);
+    }
+  }
+  const url = feedUrl(cid, type);
+  const xml = await fetchFresh(() => fetchFeedXml(url), feedKeys(url), (x) => x, "application/xml");
+  return parseFeed(xml);
+}
+async function dropFresh(env, cid, type) {
+  const cache = globalThis.caches?.default;
+  if (!cache) return;
+  const reqs = [feedKeys(feedUrl(cid, type)).fresh];
+  if (env.YOUTUBE_API_KEY?.trim()) reqs.push(ytApiKeys(uploadsPlaylist(cid, type)).fresh);
+  await Promise.all(reqs.map((r) => cache.delete(r).catch(() => false)));
+}
 async function adminSaveVideo(req, env, id, uid) {
   const raw = await req.json().catch(() => null);
   if (!raw || typeof raw !== "object") return json({ error: "잘못된 요청입니다" }, 400);
@@ -97,24 +140,35 @@ async function adminSaveVideo(req, env, id, uid) {
 }
 const API = "https://www.googleapis.com/youtube/v3";
 const MAX_PAGES = 20;
+const STALE_TTL = 7 * 24 * 3600;
+function ytApiKeys(playlistId) {
+  const base = `https://jsbeob-cache.invalid/yt-api/${playlistId}`;
+  return { key: new Request(base), fresh: new Request(`${base}?fresh=1`) };
+}
+function feedKeys(url) {
+  return { key: new Request(url), fresh: new Request(`${url}&_fresh=1`) };
+}
+/** 받아 와서 fresh(30분)·stale(7일) 사본을 함께 새 값으로 저장한다. 받기에 실패하면 캐시는 그대로 두고 오류를 던진다 */
+async function fetchFresh(fetcher, keys, serialize, contentType) {
+  const value = await fetcher();
+  const cache = globalThis.caches?.default;
+  if (cache) {
+    const body = serialize(value);
+    const put = (k, age) => cache.put(k, new Response(body, { headers: { "Content-Type": contentType, "Cache-Control": `public, max-age=${age}` } }));
+    await Promise.all([put(keys.fresh, TTL), put(keys.key, STALE_TTL)]).catch(() => {
+    });
+  }
+  return value;
+}
 async function loadFromApi(apiKey, playlistId) {
   const cache = globalThis.caches?.default;
-  const base = `https://jsbeob-cache.invalid/yt-api/${playlistId}`;
-  const key = new Request(base);
-  const fresh = new Request(`${base}?fresh=1`);
-  const hit = await cache?.match(fresh).catch(() => void 0);
+  const keys = ytApiKeys(playlistId);
+  const hit = await cache?.match(keys.fresh).catch(() => void 0);
   if (hit) return await hit.json();
   try {
-    const videos = await fetchPlaylist(apiKey, playlistId);
-    if (cache) {
-      const body = JSON.stringify(videos);
-      const put = (k, age) => cache.put(k, new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${age}` } }));
-      await Promise.all([put(fresh, TTL), put(key, 7 * 24 * 3600)]).catch(() => {
-      });
-    }
-    return videos;
+    return await fetchFresh(() => fetchPlaylist(apiKey, playlistId), keys, JSON.stringify, "application/json");
   } catch (e) {
-    const stale = await cache?.match(key).catch(() => void 0);
+    const stale = await cache?.match(keys.key).catch(() => void 0);
     if (stale) return await stale.json();
     throw e;
   }
@@ -170,25 +224,20 @@ async function fetchPlaylist(apiKey, playlistId) {
     thumb_lg: v.hd ? `https://i.ytimg.com/vi/${v.id}/hq720.jpg` : `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`
   }));
 }
+async function fetchFeedXml(url) {
+  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (jsbeob.com media)" } });
+  if (!res.ok) throw new Error(`YouTube ${res.status}`);
+  return res.text();
+}
 async function loadFeed(feedUrl2) {
   const cache = globalThis.caches?.default;
-  const key = new Request(feedUrl2);
-  const fresh = new Request(`${feedUrl2}&_fresh=1`);
-  const hit = await cache?.match(fresh).catch(() => void 0);
+  const keys = feedKeys(feedUrl2);
+  const hit = await cache?.match(keys.fresh).catch(() => void 0);
   if (hit) return parseFeed(await hit.text());
   try {
-    const res = await fetch(feedUrl2, { headers: { "User-Agent": "Mozilla/5.0 (jsbeob.com media)" } });
-    if (!res.ok) throw new Error(`YouTube ${res.status}`);
-    const xml = await res.text();
-    const videos = parseFeed(xml);
-    if (cache) {
-      const put = (k, age) => cache.put(k, new Response(xml, { headers: { "Content-Type": "application/xml", "Cache-Control": `public, max-age=${age}` } }));
-      await Promise.all([put(fresh, TTL), put(key, 7 * 24 * 3600)]).catch(() => {
-      });
-    }
-    return videos;
+    return parseFeed(await fetchFresh(() => fetchFeedXml(feedUrl2), keys, (x) => x, "application/xml"));
   } catch (e) {
-    const stale = await cache?.match(key).catch(() => void 0);
+    const stale = await cache?.match(keys.key).catch(() => void 0);
     if (stale) return parseFeed(await stale.text());
     throw e;
   }

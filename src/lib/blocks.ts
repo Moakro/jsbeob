@@ -61,6 +61,7 @@ export const adminApi = {
   orderTags: (ids: string[]) => req("/api/admin/tags/order", jsonBody("PUT", { ids })),
 
   listMediaVideos: () => req("/api/admin/media-videos"),
+  refreshMediaVideos: () => req("/api/admin/media-videos/refresh", { method: "POST" }),
   saveMediaVideo: (id: string, input: unknown) =>
     req(`/api/admin/media-videos/${encodeURIComponent(id)}`, jsonBody("PUT", input)),
 
