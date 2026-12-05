@@ -9,7 +9,8 @@ import NewsPanel from "../board/NewsPanel.svelte";
 import AlbumGrid from "../board/AlbumGrid.svelte";
 import CommunityModals from "../board/CommunityModals.svelte";
 import NewsModal from "../board/NewsModal.svelte";
-import NewsRows from "../board/NewsRows.astro";
+import NewsBoxList from "../board/NewsBoxList.svelte";
+import NewsBoxTabs from "../board/NewsBoxTabs.svelte";
 import NewsPendingBadge from "../board/NewsPendingBadge.astro";
 import HelpBox from "../board/HelpBox.svelte";
 import CommunityTabs from "./CommunityTabs.astro";
@@ -61,11 +62,12 @@ const startTab = newsOpenId ? "news" : "feed";
         <button type="button" class="h-link" data-news-all>
           알림
         </button>{" "}
+        <NewsBoxTabs client:media="(min-width: 861px)" />{" "}
         <button type="button" class="more" data-news-all>
           전체 보기 ›<NewsPendingBadge />
         </button>
       </h2>
-      {news.length ? <NewsRows news={news} /> : <p class="empty">아직 올라온 소식이 없습니다.</p>}
+      <NewsBoxList client:media="(min-width: 861px)" news={news} limit={8} />
     </section>
     {/* 문의 — 최근 문의(비공개는 배지·등록일시만)와 '문의하기' (2026-11-21) */}
     <section class="lib-sec cm-help pc-only" aria-labelledby="cm-help-h">
@@ -135,6 +137,7 @@ const startTab = newsOpenId ? "news" : "feed";
   import { MQ } from "../../lib/breakpoints";
   // 복원: 배포본 번들(압축)에서 되살린 스크립트 — 변수 이름은 압축 결과 그대로다.
   import { ORIALTER_FILTER_EVENT as g } from "../../lib/api";
+  import { newsBox } from "../../lib/news-box.svelte";
   globalThis.process ??= {};
   globalThis.process.env ??= {};
   const a = document.querySelector(".cm-split"),
@@ -227,16 +230,17 @@ const startTab = newsOpenId ? "news" : "feed";
     const t = e.detail;
     h.matches && !t.keepAuthor && t.author && i("feed", -1);
   });
-  document.querySelectorAll("[data-news-id]").forEach((e) =>
-    e.addEventListener("click", (t) => {
-      t.metaKey ||
-        t.ctrlKey ||
-        t.shiftKey ||
-        (t.preventDefault(),
-        window.dispatchEvent(new CustomEvent("jb:news-open", { detail: { id: e.dataset.newsId, block: e.dataset.newsBlock } })));
-    }),
-  );
-  document.querySelectorAll("[data-news-all]").forEach((e) => e.addEventListener("click", () => f("news")));
+  // 알림 상자 줄은 탭을 바꾸면 다시 그려지므로 문서에 한 번만 건다(홈과 같은 방식, 2026-12-05)
+  document.addEventListener("click", (t) => {
+    const e = (t.target as Element | null)?.closest<HTMLElement>("[data-news-id]");
+    if (!e || t.metaKey || t.ctrlKey || t.shiftKey || t.button !== 0) return;
+    t.preventDefault();
+    window.dispatchEvent(new CustomEvent("jb:news-open", { detail: { id: e.dataset.newsId, block: e.dataset.newsBlock } }));
+  });
+  // '전체 보기' — 상자에서 고른 탭의 목록으로 (2026-12-05 오너)
+  document
+    .querySelectorAll("[data-news-all]")
+    .forEach((e) => e.addEventListener("click", () => window.dispatchEvent(new CustomEvent("jb:news-open", { detail: { kind: newsBox.tab } }))));
   document
     .querySelectorAll("[data-section-open]")
     .forEach((e) => e.addEventListener("click", () => f(e.dataset.sectionOpen)));
@@ -307,6 +311,10 @@ const startTab = newsOpenId ? "news" : "feed";
   .h-link:hover,
   h2 .more:hover {
     color: var(--color-primary);
+  }
+  /* 알림 머리줄: 제목 · 탭 · 전체 보기가 줄바꿈 없이 한 줄 (2026-12-05) */
+  #cm-news-h {
+    white-space: nowrap;
   }
   .cm-news :global(ul.news) {
     margin-top: 14px;
