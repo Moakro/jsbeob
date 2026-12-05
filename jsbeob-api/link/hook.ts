@@ -39,7 +39,7 @@ export async function verifyEngineSignature(env, header, body, now = Date.now())
 }
 
 /** 비회원 페이지 캐시 버전 올리기 — 사이트(src/lib/page-cache.ts bumpContentVersion)와 같은 KV·같은 값 모양 */
-async function bumpPageCache(env) {
+export async function bumpPageCache(env) {
   const kv = env.PAGE_CACHE;
   if (!kv || typeof kv.put !== "function") return false;
   try {

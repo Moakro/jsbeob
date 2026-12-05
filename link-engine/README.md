@@ -69,9 +69,13 @@ curl -H "Authorization: Bearer <키>" http://localhost:8890/v1/whoami
 | `GET /v1/chapters/{work}/{ref}/annotations` | read | 장의 문장별 `cited_by`·`text_hash` (`marks` 는 P6) |
 | `POST /v1/resolve` | read | 저장 없이 글자 → 언급·후보 |
 | `GET /v1/usage?month=YYYY-MM` · `GET /v1/whoami` | read · (키만) | 사용량 · 키의 사용처·권한 |
+| `GET /v1/review?status=pending\|auto&limit=50` | review | 연결 대기·자동 연결(P5, 설계 6.3): 출처별 묶음, 언급마다 문단 글자(앞뒤 한 문장, `mark`)·인용문·꼬리표, 후보마다 위치 이름(`화은당실기 7장 2절`)·절 본문(길면 인용과 겹치는 문장 중심으로 자름) |
+| `POST /v1/links/{id}/approve` `{by}` | review | 대기 후보 하나 → `origin='human', status='approved'`, 같은 언급의 나머지 후보는 거절. `by` = 사용처 사용자 id |
+| `POST /v1/mentions/{key}/reject` `{by}` | review | 언급 하나의 대기·자동 연결을 모두 거절(지문 기억 — 다음 실행에서 다시 안 나옴). `changed` = 화면 연결이 바뀜 |
+| `GET /v1/review/count` · `GET /v1/stats?from=&to=` | review · read | 대기 언급 수(배지) · 날짜(한국)별 자동·승인·대기·못 찾음·오류 |
 | `POST /v1/run[?dry=1]` | admin | `{keys?}` / `{all:true, limit, offset}` / (없으면 대기열) 을 core 로 돌림. dry 는 쓰지 않음. 잠금·예산 없이 한 사용처만(심야 실행은 아래 P4) |
 
-권한: `ingest`·`read`·`review`(P5)·`export`(P7)·`admin` + `shared`(공용 서재 쓰기 — 오너가 정한 사용처 키에만).
+권한: `ingest`·`read`·`review`(P5 — jsbeob 키는 마이그레이션 0004 가 더함)·`export`(P7)·`admin` + `shared`(공용 서재 쓰기 — 오너가 정한 사용처 키에만).
 
 ## 심야 실행기(P4) — `service/src/runner.ts`
 
@@ -97,6 +101,8 @@ sync.ts       보내기: 저장 때(syncAfterSave, waitUntil) · 한국 01:40 cr
 hook.ts       POST /api/link-engine/changed(P4): 엔진 서명 확인 → 출처 연결 캐시 지우기 + KV page-cache:version 올리기(PAGE_CACHE 바인딩)
 wiki-kinds.ts 위키 표시 대상 분류(P1b): 인물 대상은 장소·지도 장소로 풀지 않음('화은당' ≠ 건물 화은당), '연결 안 함' 대상은 안 풂
 render.ts     화면 감싸기(6.2): 인용 상자 출처와 같은 <a class="ref-drawer">, 범위는 data-drawer-anchor-end
+review.ts     관리 '연결 대기' 탭 중계(P5): /api/admin/links?status= · /:id/approve · /:mention_key/reject · /count · /stats (운영자).
+              엔진 실패 → 빈 목록·0. 화면 연결이 바뀌면 출처 연결 캐시 지우기 + 페이지 캐시 버전(hook.ts bumpPageCache)
 admin.ts      POST /api/admin/link-engine/push {offset, limit, since?} · GET /api/admin/link-engine/status (운영자)
 ```
 

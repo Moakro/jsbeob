@@ -116,7 +116,9 @@ export async function startService(opts: { name?: string; args?: string[] } = {}
     sql,
     query,
     async cron(expr = "*/20 17-19 * * *") {
-      const r = await fetch(`${base}/__scheduled?cron=${encodeURIComponent(expr)}`);
+      // wrangler dev 가 쉬던 연결(keep-alive)을 닫았으면 한 번 더 — 요청이 닿기 전에 끊긴 것이라 두 번 돌지 않는다
+      const once = () => fetch(`${base}/__scheduled?cron=${encodeURIComponent(expr)}`);
+      const r = await once().catch((e) => (e?.cause?.code === "UND_ERR_SOCKET" ? once() : Promise.reject(e)));
       return r.text();
     },
     async stop() {

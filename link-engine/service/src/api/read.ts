@@ -115,7 +115,7 @@ export async function targetBacklinks(a: Auth, s: D1Stores, type: string, id: st
 }
 
 /** 'daesoon@6:7.22-26' 같은 범위 대상이 절 위치 loc 를 덮는가 */
-function rangeCovers(tgtId: string, locus: string): boolean {
+export function rangeCovers(tgtId: string, locus: string): boolean {
   const i = tgtId.lastIndexOf(":");
   const j = locus.lastIndexOf(":");
   if (i < 0 || j < 0 || tgtId.slice(0, i) !== locus.slice(0, j)) return false;

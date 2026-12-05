@@ -41,6 +41,7 @@ import { handleContent, mediaUrl, refIndexStmts, renderRowBlocks, siteHosts } fr
 import { handleLinkAdmin } from "./link/admin";
 import { srcKey } from "./link/client";
 import { handleLinkEngineHook } from "./link/hook";
+import { handleLinkReview } from "./link/review";
 import { LINK_PUSH_CRONS, linkEngineNightly, syncAfterSave } from "./link/sync";
 import { handleMedia } from "./media";
 import { handleLibrarySync } from "./library-sync";
@@ -151,6 +152,16 @@ export default {
         }
       });
       if (linkRes) return linkRes;
+      // 자료 연결 엔진 '연결 대기' 탭(승인·거절·통계) — 운영자만 (설계 link-engine 6.3, P5)
+      const reviewRes = await handleLinkReview(req, env, path, {
+        adminUser: async (r) => {
+          const uid = await currentUserId(r, env);
+          if (!uid) return null;
+          const u = await loadUser(env, uid);
+          return u && u.level >= LEVEL.ADMIN ? { id: u.id, level: u.level } : null;
+        }
+      });
+      if (reviewRes) return reviewRes;
       const contentRes = await handleContent(req, env, path, {
         adminUser: async (r) => {
           const uid = await currentUserId(r, env);
