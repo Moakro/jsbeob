@@ -24,6 +24,7 @@
   import MembersAdmin from "./MembersAdmin.svelte";
   import BranchesAdmin from "./BranchesAdmin.svelte";
   import ReportsAdmin from "./ReportsAdmin.svelte";
+  import LinksAdmin from "./LinksAdmin.svelte";
 
   let me = $state<any>(null);
   let ready = $state(false);
@@ -46,9 +47,12 @@
     { key: "members", label: "회원" },
     { key: "boards", label: "게시판" }, // 2026-11-16 게시판 관리
     { key: "reports", label: "신고" }, // 2026-11-28 오리알터 신고·숨김
+    { key: "links", label: "연결 대기" }, // 2026-12-05 자료 연결 엔진 대기·자동 연결·통계(설계 link-engine 6.3)
   ];
   /** 처리 전 신고(대상 수) — 탭 배지 */
   let reportsOpen = $state(0);
+  /** 연결 대기(언급 수) — 탭 배지 */
+  let linksPending = $state(0);
   const TABS = new Set([
     ...SECTION_TABS.filter((t) => t.enabled).map((t) => t.key),
     ...EXTRA_TABS.map((t) => t.key),
@@ -124,6 +128,11 @@
       .then((r: any) => {
         me = r.user;
         reportsOpen = r.user?.reports_open ?? 0;
+        if ((me?.level ?? 0) >= LEVEL.ADMIN)
+          api
+            .adminLinksCount()
+            .then((c) => (linksPending = c.pending))
+            .catch(() => {});
       })
       .catch(() => (me = null))
       .finally(() => (ready = true));
@@ -149,8 +158,8 @@
           href: `#${t.key}`,
           on: activeTab === t.key,
           sep: i === 0,
-          badge: t.key === "reports" ? reportsOpen : null,
-          badgeLabel: t.key === "reports" ? `처리 전 ${reportsOpen}건` : undefined,
+          badge: t.key === "reports" ? reportsOpen : t.key === "links" ? linksPending : null,
+          badgeLabel: t.key === "reports" ? `처리 전 ${reportsOpen}건` : t.key === "links" ? `대기 ${linksPending}건` : undefined,
         })),
       ]}
     />
@@ -179,6 +188,8 @@
           window.dispatchEvent(new CustomEvent(REPORTS_CHANGED, { detail: { open: n } }));
         }}
       />
+    {:else if route.tab === "links"}
+      <LinksAdmin onchange={(n) => (linksPending = n)} />
     {:else if route.tab === "members"}
       <MembersAdmin meId={me.id} />
     {:else if route.tab === "photos"}

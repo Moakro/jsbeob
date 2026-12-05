@@ -286,7 +286,38 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }),
     }),
+  /** 연결 대기·자동 연결(관리자, 자료 연결 엔진 6.3) — 출처 글별 묶음. pending = 대기 언급 수(배지) */
+  adminLinks: (status: "pending" | "auto") => req<{ sources: LinkReviewSource[]; pending: number }>(`/api/admin/links?status=${status}&limit=50`),
+  adminLinksCount: () => req<{ pending: number }>("/api/admin/links/count"),
+  adminLinksStats: () => req<{ days: LinkStatDay[] }>("/api/admin/links/stats"),
+  /** 후보 하나 승인(id) / 언급 하나 거절(mention_key) */
+  reviewLink: (action: "approve" | "reject", key: string) =>
+    req<{ ok: boolean; pending: number }>(`/api/admin/links/${encodeURIComponent(key)}/${action}`, { method: "POST" }),
 };
+
+/** 연결 대기 목록 한 묶음(관리자) — 엔진 GET /v1/review */
+export interface LinkReviewSource {
+  src_key: string;
+  title: string | null;
+  url: string | null;
+  mentions: {
+    mention_key: string;
+    surface: string;
+    quote: string | null;
+    context: string;
+    mark: [number, number];
+    ambiguity: string | null;
+    candidates: { id: string; name: string; text: string }[];
+  }[];
+}
+export interface LinkStatDay {
+  day: string;
+  auto: number;
+  approved: number;
+  pending: number;
+  unresolved: number;
+  errors: number;
+}
 
 /** 신고 목록 한 줄(관리자) — jsbeob-api/reports.ts adminList */
 export interface ReportGroup {

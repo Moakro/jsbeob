@@ -1,10 +1,11 @@
-// 모악아카이브(자동화 아카이브 엔진) 서비스 Worker — 엔진 API v1(설계 2.7)의 보내기·읽기·수동 실행(P2).
+// 모악아카이브(자동화 아카이브 엔진) 서비스 Worker — 엔진 API v1(설계 2.7)의 보내기·읽기·수동 실행(P2), 검토·통계(P5).
 // 사용처는 키로만 정해진다(2.5). jsbeob 등 같은 계정 사용처는 service binding 으로, 바깥은 HTTPS 로 부른다(2.4).
 // 심야 cron(scheduled, 02:00~04:40 KST 20분마다) = 실행기 runner.ts(P4, 설계 5.1·5.4).
 
 import { ENGINE_VERSION } from "../../core/config.ts";
 import { deleteSource, putChapter, putEditorLinks, putEntity, putSource } from "./api/ingest.ts";
 import { chapterAnnotations, locusBacklinks, resolve, sourceLinks, targetBacklinks } from "./api/read.ts";
+import { approve, reject, reviewCount, reviewList, stats } from "./api/review.ts";
 import { run } from "./api/run.ts";
 import { runNight } from "./runner.ts";
 import { authenticate, requireScope, type Auth } from "./auth.ts";
@@ -39,7 +40,13 @@ const ROUTES: Route[] = [
   ["GET", new RegExp(`^/v1/loci/${SEG}/backlinks$`), (c) => locusBacklinks(c.auth, c.s, c.p[0], c.url)],
   ["GET", new RegExp(`^/v1/chapters/${SEG}/${SEG}/annotations$`), (c) => chapterAnnotations(c.auth, c.s, c.p[0], c.p[1])],
   ["POST", /^\/v1\/resolve$/, (c) => resolve(c.req, c.auth, c.s, c.meter)],
+  // 검토(P5, 6.3)
+  ["GET", /^\/v1\/review$/, (c) => reviewList(c.auth, c.s, c.url)],
+  ["GET", /^\/v1\/review\/count$/, (c) => reviewCount(c.auth, c.s)],
+  ["POST", new RegExp(`^/v1/links/${SEG}/approve$`), (c) => approve(c.req, c.auth, c.s, c.p[0], c.meter)],
+  ["POST", new RegExp(`^/v1/mentions/${SEG}/reject$`), (c) => reject(c.req, c.auth, c.s, c.p[0], c.meter)],
   // 기록
+  ["GET", /^\/v1\/stats$/, (c) => stats(c.auth, c.s, c.url)],
   [
     "GET",
     /^\/v1\/usage$/,
