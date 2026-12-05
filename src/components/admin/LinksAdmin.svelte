@@ -4,6 +4,7 @@
   // 엔진이 멈추면 API 가 빈 목록을 주므로 빈 목록과 같이 그린다.
   import { onMount } from "svelte";
   import { api, type LinkReviewSource, type LinkStatDay } from "../../lib/api";
+  import SubTabs from "../content/SubTabs.svelte";
 
   let { onchange }: { onchange?: (pending: number) => void } = $props();
 
@@ -15,6 +16,11 @@
   let error = $state<string | null>(null);
   let busy = $state<string | null>(null);
 
+  const VIEWS: { value: View; label: string }[] = [
+    { value: "pending", label: "대기" },
+    { value: "auto", label: "자동 연결" },
+    { value: "stats", label: "통계" },
+  ];
   /** 애매함 꼬리표(설계 4.5) */
   const TAG: Record<string, string> = {
     A1: "번호 맞음·글자 약함",
@@ -68,13 +74,11 @@
 </script>
 
 <section class="ra">
-  <header class="ra-head">
-    <div class="ra-views">
-      {#each [["pending", "대기"], ["auto", "자동 연결"], ["stats", "통계"]] as [v, label]}
-        <label class="ra-all"><input type="radio" name="links-view" checked={view === v} onchange={() => pick(v as View)} /> {label}</label>
-      {/each}
-    </div>
-  </header>
+  <SubTabs
+    label="연결 보기"
+    items={VIEWS.map((t) => ({ label: t.label, href: "#", value: t.value, on: t.value === view }))}
+    onselect={(t) => t.value !== view && pick(t.value as View)}
+  />
 
   {#if loading && !list.length && !days.length}
     <p class="dim">불러오는 중…</p>
@@ -110,7 +114,7 @@
               {/if}
               {#if m.quote}<p class="ex clamp">{m.quote}</p>{/if}
               <p class="ex">{m.context.slice(0, m.mark[0])}<mark>{m.context.slice(m.mark[0], m.mark[1])}</mark>{m.context.slice(m.mark[1])}</p>
-              <ul class="reasons">
+              <ul class="cands">
                 {#each m.candidates as c (c.id)}
                   <li class="cand">
                     <b>{c.name}</b>
@@ -140,22 +144,6 @@
   .ra {
     display: grid;
     gap: 14px;
-  }
-  .ra-head {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    align-items: center;
-    justify-content: flex-end;
-  }
-  .ra-views {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-  }
-  .ra-all {
-    font-size: 0.9rem;
-    white-space: nowrap;
   }
   .dim {
     color: var(--color-muted);
@@ -219,15 +207,17 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .reasons {
+  /* 후보: 바깥 카드 안에서 구분선 하나로(카드 안 상자 없음) */
+  .cands {
     margin: 0;
-    padding: 8px 12px;
+    padding: 0;
     list-style: none;
-    border-radius: 8px;
-    background: var(--color-surface-2);
-    font-size: 0.86rem;
+    font-size: 0.88rem;
     display: grid;
-    gap: 8px;
+  }
+  .cands > li {
+    padding: 8px 0 8px 10px;
+    border-top: 1px solid var(--color-rule);
   }
   .cand {
     display: grid;
