@@ -40,7 +40,8 @@ import { BlockError, allKeys, allPointIds, blocksForEditor, imageItems, normaliz
 import { handleContent, mediaUrl, refIndexStmts, renderRowBlocks, siteHosts } from "./content";
 import { handleLinkAdmin } from "./link/admin";
 import { srcKey } from "./link/client";
-import { nightlyResend, syncAfterSave } from "./link/sync";
+import { handleLinkEngineHook } from "./link/hook";
+import { LINK_PUSH_CRONS, linkEngineNightly, syncAfterSave } from "./link/sync";
 import { handleMedia } from "./media";
 import { handleLibrarySync } from "./library-sync";
 import { branchCodeSet, handleBranches } from "./branch";
@@ -82,10 +83,11 @@ const NICKNAME_RESERVED = [
 export default {
   /** Cron(wrangler.toml [triggers]):
    *  0 18 * * *  (한국 03:00) 1년 지난 올림 원본 삭제 (2026-11-27, 결정 9)
-   *  40 16 * * * (한국 01:40) 자료 연결 엔진에 바뀐 글 다시 보내기 (설계 link-engine 5.2-2) */
+   *  40 16 * * * (한국 01:40) 자료 연결 엔진에 바뀐 글 다시 보내기 (설계 link-engine 5.2-2)
+   *  40·48·56 16 * * * (한국 01:40~01:56) 첫 전체 보내기가 안 끝났으면 이어 보내기 (P4, link/sync.ts linkEngineNightly) */
   async scheduled(event, env, ctx) {
-    if (event?.cron === "40 16 * * *") {
-      ctx.waitUntil(nightlyResend(env).then((r) => console.log(`link-engine resend: ${JSON.stringify(r)}`)));
+    if (LINK_PUSH_CRONS.includes(event?.cron)) {
+      ctx.waitUntil(linkEngineNightly(env, event.cron).then((r) => console.log(`link-engine nightly ${event.cron}: ${JSON.stringify(r)}`)));
       return;
     }
     ctx.waitUntil(purgeExpiredIntakes(env).then((n) => console.log(`intake purge: ${n}`)));
@@ -96,6 +98,9 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname;
     try {
+      // 자료 연결 엔진 알림(바뀐 출처 → 연결 캐시·페이지 캐시 버전) — 엔진 서명으로만 (P4, link/hook.ts)
+      const hookRes = await handleLinkEngineHook(req, env, path);
+      if (hookRes) return hookRes;
       // 올림함 AI 초안 — 미니PC 감시 서비스 전용 열쇠로만 (2026-11-27, intake.ts)
       const workerRes = await handleIntakeWorker(req, env, path);
       if (workerRes) return workerRes;

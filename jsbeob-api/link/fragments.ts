@@ -2,6 +2,7 @@
 // 엔진은 jsbeob DB 를 읽지 않으므로(2.4) 글자 조각·서재 장 본문·편집진 연결을 이 모양으로 만들어 보낸다.
 
 import { refsOf, stripWiki } from "../blocks";
+import { wikiTargetAllowed } from "./wiki-kinds";
 
 /** 서재 책(도서 글 제목) → 엔진 작품·판본(설계 2.3). 여기 없는 책은 엔진에 보내지 않는다.
  *  공용 작품은 엔진 키에 shared 권한이 있어야 들어간다(2.6). 증산법종교 60년사는 jsbeob 전용 작품(열린 질문 O6) */
@@ -95,7 +96,7 @@ export function blockEditorLinks(blocks) {
 
 /**
  * 경전 본문 위키 표시 `[[대상]]`·`[[대상|별칭]]` → 편집진 연결(matcher 'wiki', 3.7).
- * 대상 이름이 사이트 대상 하나로 바로 풀리는 것만(names: 이름 → {kind, id}). 안 풀리는 것은 보내지 않는다(화면도 지금처럼 글자만).
+ * 대상 이름이 사이트 대상 하나로 바로 풀리는 것만(names: 이름 → [{kind, id}] 우선순위 순). 안 풀리는 것은 보내지 않는다(화면도 지금처럼 글자만).
  * surface = 화면 글자(별칭), occurrence = 그 절 블록 글자(sourceFragments 와 같은 글자)에서 몇 번째
  */
 export function wikiEditorLinks(blocks, names) {
@@ -111,7 +112,9 @@ export function wikiEditorLinks(blocks, names) {
         if (!surface) continue;
         const n = (seen.get(surface) ?? 0) + 1;
         seen.set(surface, n);
-        const hit = names.get(target);
+        // 후보(장소 > 지도 장소 > 소개 글) 중 대상 분류에 맞는 첫 것 — 인물 대상은 장소로 잇지 않음(wiki-kinds.ts)
+        const cands = names.get(target);
+        const hit = (Array.isArray(cands) ? cands : cands ? [cands] : []).find((c) => wikiTargetAllowed(target, c.kind));
         if (!hit) continue;
         out.push({ matcher: "wiki", block: b.id, field: "text", surface, occurrence: n, ...editorTarget(hit.kind, hit.id, null) });
       }

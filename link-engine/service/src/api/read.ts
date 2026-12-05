@@ -11,7 +11,7 @@ import type { UsageMeter } from "../usage.ts";
 
 const SHOWN = `('auto','approved')`;
 
-export function judgeConfig(a: Auth): JudgeConfig {
+export function judgeConfig(a: Pick<Auth, "config">): JudgeConfig {
   const j = a.config.judge ?? {};
   const out: JudgeConfig = { ...DEFAULT_CONFIG };
   for (const k of Object.keys(DEFAULT_CONFIG) as (keyof JudgeConfig)[]) if (typeof j[k] === "number") out[k] = j[k];

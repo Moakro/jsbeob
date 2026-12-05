@@ -36,15 +36,19 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
   private dict: WorkDict | null = null;
   private owners = new Map<string, string>();
   private editions = new Map<string, EditionIndex | null>();
+  /** 공용 책 본문 색인 — 한 번 깨어남 안에서 사용처끼리 함께 쓴다(5.4-4 책마다 한 번만 읽기) */
+  private sharedEditions: Map<string, EditionIndex | null>;
   queries = 0;
 
-  constructor(db: D1Database, tenant: string) {
+  constructor(db: D1Database, tenant: string, opts: { sharedEditions?: Map<string, EditionIndex | null> } = {}) {
     if (!tenant || tenant === SHARED) throw new Error("사용처가 필요합니다");
     this.db = db;
     this.tenant = tenant;
+    this.sharedEditions = opts.sharedEditions ?? new Map();
   }
 
-  private q(sql: string, ...binds: unknown[]): D1PreparedStatement {
+  /** 질의 하나(쿼리 수를 센다 — 실행기 예산 5.4) */
+  q(sql: string, ...binds: unknown[]): D1PreparedStatement {
     this.queries++;
     return this.db.prepare(sql).bind(...binds);
   }
@@ -121,6 +125,12 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
     if (this.editions.has(key)) return this.editions.get(key)!;
     const own = await this.owner(work);
     const ed = own?.work.editions.find((x) => x.edition === edition);
+    const sharedKey = own?.tenant === SHARED ? key : null;
+    if (sharedKey && this.sharedEditions.has(sharedKey)) {
+      const hit = this.sharedEditions.get(sharedKey)!;
+      this.editions.set(key, hit);
+      return hit;
+    }
     let idx: EditionIndex | null = null;
     if (own && ed) {
       const { results } = await this.q(
@@ -131,6 +141,7 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
       if (results.length) idx = new EditionIndex(own.work, ed, results.map(rowToLocus));
     }
     this.editions.set(key, idx);
+    if (sharedKey) this.sharedEditions.set(sharedKey, idx);
     return idx;
   }
 
@@ -139,6 +150,15 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
   async dirty(limit: number): Promise<string[]> {
     const { results } = await this.q(`SELECT src_key FROM link_dirty WHERE tenant = ? ORDER BY queued_at, src_key LIMIT ?`, this.tenant, limit).all<{ src_key: string }>();
     return results.map((r) => r.src_key);
+  }
+
+  /** 실행기 대기열: 책 색인 재검사(loci)를 먼저, 그다음 오래된 순(5.4-2·3) */
+  async queue(limit: number): Promise<{ key: string; reason: string }[]> {
+    const { results } = await this.q(
+      `SELECT src_key, reason FROM link_dirty WHERE tenant = ? ORDER BY reason = 'loci' DESC, queued_at, src_key LIMIT ?`,
+      this.tenant, limit,
+    ).all<{ src_key: string; reason: string }>();
+    return results.map((r) => ({ key: r.src_key, reason: r.reason }));
   }
 
   async get(srcKey: string): Promise<SourceDoc | null> {
@@ -209,21 +229,23 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
   // ── 서재 장 → 위치 색인(2.3, 2.7 PUT chapters) ─────────────
 
   /** 장 하나의 색인 행을 통째로 바꾼다. owner = 작품 주인(공용이면 'shared') */
-  chapterStatements(owner: string, work: WorkDef, ed: EditionDef, ch: ChapterInput, seq: number): { stmts: D1PreparedStatement[]; loci: Locus[] } {
+  chapterStatements(owner: string, work: WorkDef, ed: EditionDef, ch: ChapterInput, seq: number): { stmts: D1PreparedStatement[]; loci: Locus[]; hashes: Map<string, string> } {
     const loci = indexChapter(work, ed, ch, 0);
     const stmts = [this.q(`DELETE FROM link_loci WHERE tenant = ? AND chapter_ref = ?`, owner, ch.ref)];
+    const hashes = new Map<string, string>();
     loci.forEach((l, i) => {
       const sentences = JSON.stringify(l.sentences.map((s) => ({ a: s.anchor, t: s.text })));
+      const textHash = hash64(l.sentences.map((s) => s.text).join("\n"));
+      hashes.set(l.id, textHash);
       stmts.push(
         this.q(
           `INSERT OR REPLACE INTO link_loci (tenant, locus, work, edition, loc, level, chapter_ref, chapter_url, chapter_title, block_id, sentences, text_hash, ord)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          owner, l.id, l.work, l.edition, l.loc, l.level, l.chapterRef, l.chapterUrl, l.chapterTitle, l.blockId, sentences,
-          hash64(l.sentences.map((s) => s.text).join("\n")), seq * 100000 + i,
+          owner, l.id, l.work, l.edition, l.loc, l.level, l.chapterRef, l.chapterUrl, l.chapterTitle, l.blockId, sentences, textHash, seq * 100000 + i,
         ),
       );
     });
-    return { stmts, loci };
+    return { stmts, loci, hashes };
   }
 }
 
@@ -261,11 +283,11 @@ export class D1RunLog implements RunLog {
     const r = await this.db.prepare(`INSERT INTO link_runs (tenant, trigger, engine_ver) VALUES (?, ?, ?) RETURNING id`).bind(this.tenant, trigger, engineVer).first<{ id: number }>();
     return r!.id;
   }
-  async finish(runId: number, stats: Record<string, number>): Promise<void> {
+  async finish(runId: number, stats: Record<string, number>, note: string | null = null): Promise<void> {
     const cols = ["sources_scanned", "mentions_found", "links_auto", "links_pending", "links_unresolved", "links_stale", "links_removed", "errors", "cpu_ms", "queries"];
     await this.db
-      .prepare(`UPDATE link_runs SET finished_at = datetime('now'), ${cols.map((c) => `${c} = ?`).join(", ")} WHERE tenant = ? AND id = ?`)
-      .bind(...cols.map((c) => stats[c] ?? 0), this.tenant, runId)
+      .prepare(`UPDATE link_runs SET finished_at = datetime('now'), ${cols.map((c) => `${c} = ?`).join(", ")}, note = ? WHERE tenant = ? AND id = ?`)
+      .bind(...cols.map((c) => stats[c] ?? 0), note, this.tenant, runId)
       .run();
   }
 }

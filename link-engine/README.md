@@ -69,9 +69,23 @@ curl -H "Authorization: Bearer <키>" http://localhost:8890/v1/whoami
 | `GET /v1/chapters/{work}/{ref}/annotations` | read | 장의 문장별 `cited_by`·`text_hash` (`marks` 는 P6) |
 | `POST /v1/resolve` | read | 저장 없이 글자 → 언급·후보 |
 | `GET /v1/usage?month=YYYY-MM` · `GET /v1/whoami` | read · (키만) | 사용량 · 키의 사용처·권한 |
-| `POST /v1/run[?dry=1]` | admin | `{keys?}` / `{all:true, limit, offset}` / (없으면 대기열) 을 core 로 돌림. dry 는 쓰지 않음. cron·예산·잠금은 P4 |
+| `POST /v1/run[?dry=1]` | admin | `{keys?}` / `{all:true, limit, offset}` / (없으면 대기열) 을 core 로 돌림. dry 는 쓰지 않음. 잠금·예산 없이 한 사용처만(심야 실행은 아래 P4) |
 
 권한: `ingest`·`read`·`review`(P5)·`export`(P7)·`admin` + `shared`(공용 서재 쓰기 — 오너가 정한 사용처 키에만).
+
+## 심야 실행기(P4) — `service/src/runner.ts`
+
+- cron `*/20 17-19 * * *`(한국 02:00~04:40, 20분마다 9번). 한 번 깨어남: 잠금(`link_lock` 'cron', 만료 10분) → 대기열 있는 사용처를
+  라운드 로빈(가장 오래 처리 안 된 사용처부터, 출처 하나씩 번갈아) → 사용처마다 `loci` 재검사 먼저, 그다음 오래된 순 →
+  자체 예산(CPU 20초·쿼리 300·출처 40 중 먼저)에서 멈춤. 사용처별 밤 예산은 요금제 `plan`(지금 internal 2,000·기본 300, `PLAN_NIGHT_SOURCES`).
+- 출처 하나(`process.ts`): 조각 읽기 → core 판정 → 기존 연결과 바뀐 점(engine 의 auto·pending·unresolved·stale 만) → batch.
+  판정 오류는 `link_state.fail_count`+1, 3번이면 대기열에서 빼고 `link_runs.errors`·`note` 에. 글이 다시 저장되면(PUT, 글자 바뀜) 0으로.
+- 장 본문이 바뀌면(PUT chapters) 글자 해시가 바뀐 위치를 가리키는 연결의 출처만 `reason='loci'` 로 대기열에. 실행기는 그 출처의
+  자동 연결이 같은 곳·같은 문장으로 다시 확실하지 않으면 대기(A1, '도서 본문이 바뀜')로 내리고, 승인 연결은 근거에 `loci_changed` 만 적는다.
+- 사용처별로 `link_runs` 한 행, `link_usage_daily` 에 chars_scanned·links_created·cpu_ms 더하기, 화면 연결(auto)이 바뀐 출처가 있으면
+  알림 한 번(`notify.ts`, `link_tenants.webhook`: jsbeob 은 `binding:JSBEOB_API/api/link-engine/changed`, 서명 = 사용처 ingest 키 해시로 HMAC).
+- 시험: `test/service-runner.test.ts`(wrangler dev --test-scheduled, `--var RUN_MAX_SOURCES:4`). 로컬 손 시험: `pnpm dev` 뒤
+  `curl "http://localhost:<API+2000>/__scheduled?cron=*/20+17-19+*+*+*"`.
 
 ## jsbeob 연결부(P3) — `jsbeob-api/link/`
 
@@ -79,6 +93,9 @@ curl -H "Authorization: Bearer <키>" http://localhost:8890/v1/whoami
 client.ts     엔진 부르기(service binding LINK_ENGINE + 비밀값 LINK_ENGINE_KEY). 실패·없음 → null(사이트는 연결 없이), 화면 읽기는 300ms·Cache API 5분
 fragments.ts  블록 → 출처 조각 / 서재 장 본문 / 편집진 연결(content_refs 와 같은 목록 + 위키 표시 중 사이트 대상으로 풀리는 것)
 sync.ts       보내기: 저장 때(syncAfterSave, waitUntil) · 한국 01:40 cron(지난 이틀 바뀐 글) · 관리자 전체 보내기
+              · 첫 전체 보내기 자동(P4): 01:40·01:48·01:56 cron 이 jsbeob D1 link_engine_push('full') 완료 전이면 120개씩 이어 보냄
+hook.ts       POST /api/link-engine/changed(P4): 엔진 서명 확인 → 출처 연결 캐시 지우기 + KV page-cache:version 올리기(PAGE_CACHE 바인딩)
+wiki-kinds.ts 위키 표시 대상 분류(P1b): 인물 대상은 장소·지도 장소로 풀지 않음('화은당' ≠ 건물 화은당), '연결 안 함' 대상은 안 풂
 render.ts     화면 감싸기(6.2): 인용 상자 출처와 같은 <a class="ref-drawer">, 범위는 data-drawer-anchor-end
 admin.ts      POST /api/admin/link-engine/push {offset, limit, since?} · GET /api/admin/link-engine/status (운영자)
 ```

@@ -28,6 +28,14 @@ bucket_name = "jsbeob-uploads"
 binding = "LINK_ENGINE"
 service = "link-engine"
 
+# 비회원 페이지 캐시 버전(KV page-cache:version) — 사이트 Worker 의 SESSION KV 와 **같은 이름공간**이어야 한다(설계 link-engine 5.6, P4).
+# 엔진 알림(POST /api/link-engine/changed, link/hook.ts)이 연결이 바뀐 밤에 버전을 올린다. 바인딩이 없으면 연결 캐시만 지우고(5분 뒤 반영) 정상 동작.
+# 사이트의 SESSION 은 @astrojs/cloudflare 가 id 없이 붙여 자동 생성된 것이라 이 저장소에 id 가 없다 →
+# 운영 반영 때 오너가 `npx wrangler kv namespace list` 에서 사이트 SESSION 이름공간 id 를 찾아 아래 주석을 풀고 넣는다.
+# [[kv_namespaces]]
+# binding = "PAGE_CACHE"
+# id = "<사이트 SESSION KV 이름공간 id>"
+
 [placement]
 mode = "smart"
 
@@ -51,7 +59,9 @@ enabled = true
 
 # 편집진 올림함(intake/) 원본 1년 뒤 자동 삭제 — 하루 1번, 한국 03:00 (2026-11-27, intake.ts purgeExpiredIntakes)
 # 자료 연결 엔진에 바뀐 글 다시 보내기 — 하루 1번, 한국 01:40 (설계 link-engine 5.2-2, link/sync.ts nightlyResend)
+# 첫 전체 보내기 자동 — 한국 01:40·01:48·01:56 에 jsbeob D1 link_engine_push('full') 가 끝나지 않았으면 이어 보낸다(P4, linkEngineNightly).
+#   끝난 뒤엔 01:48·01:56 은 아무것도 안 한다(쿼리 1개).
 # 로컬 확인: wrangler dev --test-scheduled 로 띄우고 curl "http://localhost:<API 포트>/__scheduled?cron=0+18+*+*+*"
 #   (다시 보내기는 cron=40+16+*+*+*)
 [triggers]
-crons = ["0 18 * * *", "40 16 * * *"]
+crons = ["0 18 * * *", "40 16 * * *", "48 16 * * *", "56 16 * * *"]

@@ -72,6 +72,8 @@ export async function putSource(req: Request, a: Auth, s: D1Stores, key: string,
       s.db
         .prepare(`INSERT INTO link_dirty (tenant, src_key, reason) VALUES (?, ?, 'saved') ON CONFLICT (tenant, src_key) DO UPDATE SET reason = 'saved', queued_at = datetime('now')`)
         .bind(a.tenant, key),
+      // 글이 다시 저장되면 실패 수를 0으로(5.5) — 3번 실패로 빠졌던 글도 다시 대기열에
+      s.db.prepare(`UPDATE link_state SET fail_count = 0, last_error = NULL WHERE tenant = ? AND src_key = ?`).bind(a.tenant, key),
     );
   await s.db.batch(stmts);
   meter.add("sources_ingested");
@@ -115,19 +117,38 @@ export async function putChapter(req: Request, a: Auth, s: D1Stores, work: strin
     for (const x of b.sents) need(Array.isArray(x) && typeof x[0] === "string" && typeof x[1] === "string", "sents 는 [anchor, text] 쌍");
   }
   const ch: ChapterInput = { ref, title: body.title, url: body.url ?? null, blocks: body.blocks };
-  const { stmts, loci } = s.chapterStatements(own.tenant, own.work, ed, ch, body.seq);
-  // 역방향 재검사(5.3): 이 장을 가리키는 출처를 다시 볼 대기열에 — 공용 장이면 모든 사용처, 아니면 그 사용처만
-  stmts.push(
-    s.db
-      .prepare(
-        own.tenant === SHARED
-          ? `INSERT OR IGNORE INTO link_dirty (tenant, src_key, reason) SELECT DISTINCT tenant, src_key, 'loci' FROM links WHERE tgt_chapter = ?`
-          : `INSERT OR IGNORE INTO link_dirty (tenant, src_key, reason) SELECT DISTINCT tenant, src_key, 'loci' FROM links WHERE tgt_chapter = ? AND tenant = ?`,
-      )
-      .bind(...(own.tenant === SHARED ? [ref] : [ref, own.tenant])),
-  );
+  // 지금 색인의 위치별 글자 해시 — 바뀐 위치만 재검사(5.3). 같은 장을 다시 보내도(밤마다 다시 보내기) 대기열이 늘지 않는다
+  const { results: before } = await s
+    .q(`SELECT locus, text_hash FROM link_loci WHERE tenant = ? AND chapter_ref = ?`, own.tenant, ref)
+    .all<{ locus: string; text_hash: string }>();
+  const { stmts, loci, hashes } = s.chapterStatements(own.tenant, own.work, ed, ch, body.seq);
+  const old = new Map(before.map((r) => [r.locus, r.text_hash]));
+  const changed = [...old.keys()].filter((id) => hashes.get(id) !== old.get(id)); // 글자가 바뀌었거나 없어진 위치
+  const allNow = [...hashes.keys()];
+  if (changed.length) {
+    // 이 장을 가리키는 연결 중: 바뀐 위치를 가리키는 것 + 이 장의 한 위치로 딱 떨어지지 않는 것(범위·장 단위)
+    const cond = `tgt_chapter = ? AND (tgt_id IN (SELECT value FROM json_each(?)) OR tgt_id NOT IN (SELECT value FROM json_each(?)))`;
+    const binds = [ref, JSON.stringify(changed), JSON.stringify(allNow)];
+    const scope = own.tenant === SHARED ? "" : "AND tenant = ?"; // 공용 장이면 모든 사용처(5.3)
+    const scopeBind = own.tenant === SHARED ? [] : [own.tenant];
+    stmts.push(
+      // 다시 볼 출처: 자동·대기·승인 연결의 출처(사람 결정은 다시 판정하지 않지만, 같은 출처의 다른 언급을 위해 함께 본다)
+      s.q(
+        `INSERT INTO link_dirty (tenant, src_key, reason) SELECT DISTINCT tenant, src_key, 'loci' FROM links
+          WHERE ${cond} AND status IN ('auto','pending','approved') ${scope}
+         ON CONFLICT (tenant, src_key) DO UPDATE SET reason = 'loci'`,
+        ...binds, ...scopeBind,
+      ),
+      // 승인된 연결(사람·편집진)은 그대로 두고 근거에만 표시(사람 결정을 엔진이 뒤집지 않는다)
+      s.q(
+        `UPDATE links SET evidence = json_set(CASE WHEN json_valid(evidence) THEN evidence ELSE '{}' END, '$.loci_changed', datetime('now')), updated_at = datetime('now')
+          WHERE ${cond} AND status = 'approved' ${scope}`,
+        ...binds, ...scopeBind,
+      ),
+    );
+  }
   await batchAll(s.db, stmts);
-  return { work, edition, ref, owner: own.tenant === SHARED ? SHARED : "tenant", loci: loci.length, verses: loci.filter((l) => l.level === "verse").length };
+  return { work, edition, ref, owner: own.tenant === SHARED ? SHARED : "tenant", loci: loci.length, verses: loci.filter((l) => l.level === "verse").length, changed: changed.length };
 }
 
 /** 사용처 전용 장소·인물·용어 대상(2단계 matcher 의 사전, P6 에서 씀) */
