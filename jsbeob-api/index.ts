@@ -84,7 +84,7 @@ export default {
   /** Cron(wrangler.toml [triggers]):
    *  0 18 * * *  (한국 03:00) 1년 지난 올림 원본 삭제 (2026-11-27, 결정 9)
    *  40 16 * * * (한국 01:40) 자료 연결 엔진에 바뀐 글 다시 보내기 (설계 link-engine 5.2-2)
-   *  40·48·56 16 * * * (한국 01:40~01:56) 첫 전체 보내기가 안 끝났으면 이어 보내기 (P4, link/sync.ts linkEngineNightly) */
+   *  32·40·48·56 16 * * * (한국 01:32~01:56) 첫 전체 보내기가 안 끝났으면 이어 보내기 (P4, link/sync.ts linkEngineNightly) */
   async scheduled(event, env, ctx) {
     if (LINK_PUSH_CRONS.includes(event?.cron)) {
       ctx.waitUntil(linkEngineNightly(env, event.cron).then((r) => console.log(`link-engine nightly ${event.cron}: ${JSON.stringify(r)}`)));

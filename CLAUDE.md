@@ -46,7 +46,7 @@ pnpm link:setup:local   # 로컬 엔진 D1 준비(스키마·시드 + 로컬 jsb
 pnpm test:link-site     # 엔진 연결부(jsbeob-api/link/) 시험 — pnpm dev(엔진 포함)를 띄운 상태에서. 전체 보내기·1단계 사람 대조 SQL·서랍/범위 강조(헤드리스 Chrome PC·360)·
                         # 역링크·content_refs = 엔진 editor 연결. 엔진 끔 시험은 LINK_ENGINE=0 pnpm dev(API 캐시 .wrangler/state/v3/cache 비우고) 뒤 -- --engine-off
                         # pnpm dev(엔진 포함)가 떠 있는 동안 pnpm test:link 를 돌리면 엔진 dev 번들이 깨질 수 있다 → 끝나면 pnpm dev 를 다시 띄운다
-pnpm test:link-night    # P4 jsbeob 쪽: 첫 전체 보내기 자동(01:40·01:48·01:56 cron 을 /__scheduled 로)·위키 인물≠장소·엔진 알림 서명 — pnpm dev 를 띄운 상태에서
+pnpm test:link-night    # P4 jsbeob 쪽: 첫 전체 보내기 자동(01:32·01:40·01:48·01:56 cron 을 /__scheduled 로)·위키 인물≠장소·엔진 알림 서명 — pnpm dev 를 띄운 상태에서
                         # (pnpm link:setup:local·pnpm db:local:migrate 먼저). 엔진 cron 손 시험: curl "http://localhost:<API+2000>/__scheduled?cron=*/20+17-19+*+*+*"
 pnpm link:migrate:local / pnpm link:dev -- --port <포트>   # 엔진 Worker 를 손으로 띄울 때(로컬 엔진 D1). 운영 엔진 Worker `link-engine`·D1 `link-engine-db` 는 2026-12-04 생성(service binding 전용)
 pnpm test:library-sync  # 공용 자료실 → 사진 창고 동기화 시험 — pnpm dev:api 를 띄운 상태에서(.dev.vars 에 LIBRARY_SYNC_TOKEN 필요)

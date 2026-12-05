@@ -4,7 +4,7 @@
 //   'https://…'                      바깥 사용처(로컬 시험은 http://127.0.0.1·localhost 도 받음)
 // 서명: X-Link-Engine-Signature: t=<유닉스 초>,v1=<HMAC-SHA256(열쇠, "<t>.<본문>") hex>[,v1=…]
 //   열쇠 = 그 사용처의 살아 있는 ingest 키 해시(hex 글자). 사용처는 자기 키 원문의 SHA-256 으로 같은 열쇠를 만들어 확인한다.
-//   키가 여럿(교체 중)이면 v1 을 여럿 붙인다. 엔진에 새 비밀값이 필요 없다.
+//   살아 있는 ingest 키마다 v1 을 하나씩 붙인다(교체 중이어도 어느 키든 맞음). 엔진에 새 비밀값이 필요 없다.
 // 알림 실패는 실행을 멈추지 않는다(사용처 페이지 캐시는 5분 뒤 저절로 새로워진다).
 
 import type { D1Database, Env, Fetcher } from "./d1.ts";
@@ -47,7 +47,7 @@ export async function notifyChanged(env: Env, db: D1Database, tenant: string, we
   const to = target(env, webhook);
   if (!to) return { tenant, sent: false, error: `알림 주소를 쓸 수 없음: ${webhook}` };
   const { results } = await db
-    .prepare(`SELECT key_hash FROM link_api_keys WHERE tenant = ? AND revoked_at IS NULL AND (',' || replace(scopes, ' ', '') || ',') LIKE '%,ingest,%' ORDER BY created_at DESC LIMIT 3`)
+    .prepare(`SELECT key_hash FROM link_api_keys WHERE tenant = ? AND revoked_at IS NULL AND (',' || replace(scopes, ' ', '') || ',') LIKE '%,ingest,%' ORDER BY created_at DESC`)
     .bind(tenant)
     .all<{ key_hash: string }>();
   if (!results.length) return { tenant, sent: false, error: "서명할 키 없음" };

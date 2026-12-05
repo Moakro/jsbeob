@@ -153,12 +153,23 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
   }
 
   /** 실행기 대기열: 책 색인 재검사(loci)를 먼저, 그다음 오래된 순(5.4-2·3) */
-  async queue(limit: number): Promise<{ key: string; reason: string }[]> {
+  async queue(limit: number): Promise<{ key: string; reason: string; queuedAt: string }[]> {
     const { results } = await this.q(
-      `SELECT src_key, reason FROM link_dirty WHERE tenant = ? ORDER BY reason = 'loci' DESC, queued_at, src_key LIMIT ?`,
+      `SELECT src_key, reason, queued_at FROM link_dirty WHERE tenant = ? ORDER BY reason = 'loci' DESC, queued_at, src_key LIMIT ?`,
       this.tenant, limit,
-    ).all<{ src_key: string; reason: string }>();
-    return results.map((r) => ({ key: r.src_key, reason: r.reason }));
+    ).all<{ src_key: string; reason: string; queued_at: string }>();
+    return results.map((r) => ({ key: r.src_key, reason: r.reason, queuedAt: r.queued_at }));
+  }
+
+  /** 실행용 읽기: 조각 + 그 글자 해시(처리한 해시를 link_state 에 적는다) */
+  async source(srcKey: string): Promise<{ doc: SourceDoc; blocksHash: string } | null> {
+    const r = await this.q(`SELECT src_key, title, url, fragments, blocks_hash FROM link_sources WHERE tenant = ? AND src_key = ?`, this.tenant, srcKey)
+      .first<{ src_key: string; title: string | null; url: string | null; fragments: string; blocks_hash: string }>();
+    if (!r) return null;
+    const doc: SourceDoc = { key: r.src_key, fragments: parse(r.fragments, []) };
+    if (r.title != null) doc.title = r.title;
+    if (r.url != null) doc.url = r.url;
+    return { doc, blocksHash: r.blocks_hash };
   }
 
   async get(srcKey: string): Promise<SourceDoc | null> {

@@ -526,6 +526,7 @@ CREATE TABLE IF NOT EXISTS link_engine_push (
   total        INTEGER NOT NULL DEFAULT 0,
   sent         INTEGER NOT NULL DEFAULT 0,
   failed       INTEGER NOT NULL DEFAULT 0,
+  failed_keys  TEXT NOT NULL DEFAULT '{}',
   wakes        INTEGER NOT NULL DEFAULT 0,
   last_error   TEXT,
   started_at   TEXT NOT NULL DEFAULT (datetime('now')),

@@ -27,7 +27,7 @@ export async function run(req: Request, a: Auth, s: D1Stores, url: URL, meter: U
   const body = req.headers.get("content-length") === "0" ? {} : await readJson<RunBody>(req).catch(() => ({}) as RunBody);
   const limit = Math.min(Math.max(1, body.limit ?? 40), MAX);
   let keys: string[];
-  const reasons = new Map<string, string>();
+  const reasons = new Map<string, { reason: string; queuedAt: string }>();
   if (body.keys) {
     need(Array.isArray(body.keys) && body.keys.length <= MAX, `keys 는 ${MAX}개까지`);
     keys = body.keys.map(String);
@@ -40,7 +40,7 @@ export async function run(req: Request, a: Auth, s: D1Stores, url: URL, meter: U
   } else {
     const q = await s.queue(limit);
     keys = q.map((x) => x.key);
-    for (const x of q) reasons.set(x.key, x.reason);
+    for (const x of q) reasons.set(x.key, x);
   }
 
   const t0 = Date.now();
@@ -53,7 +53,7 @@ export async function run(req: Request, a: Auth, s: D1Stores, url: URL, meter: U
   let created = 0;
 
   for (const key of keys) {
-    const o = await processSource(s, key, { cfg, runId, dry, reason: reasons.get(key) });
+    const o = await processSource(s, key, { cfg, runId, dry, reason: reasons.get(key)?.reason, queuedAt: reasons.get(key)?.queuedAt });
     addStats(stats, o);
     meter.add("chars_scanned", o.chars);
     if (o.missing) {

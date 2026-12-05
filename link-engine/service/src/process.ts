@@ -68,60 +68,65 @@ export function visibleChange(existing: ExistingLink[], plan: WritePlan): boolea
 export async function processSource(
   s: D1Stores,
   key: string,
-  o: { cfg: JudgeConfig; runId: number | null; dry: boolean; reason?: string },
+  o: { cfg: JudgeConfig; runId: number | null; dry: boolean; reason?: string; queuedAt?: string | null },
 ): Promise<ProcessOutcome> {
   const t = s.tenant;
-  const doc = await s.get(key);
-  if (!doc) {
-    if (!o.dry) await s.q(`DELETE FROM link_dirty WHERE tenant = ? AND src_key = ?`, t, key).run();
-    return { key, missing: true, visibleChanged: false, chars: 0 };
-  }
+  // 대기열 지우기 — 읽은 뒤 다시 저장·재검사로 새로 들어온 대기(queued_at 이 바뀜)는 남긴다(5.4 경쟁)
+  const dropDirty = () =>
+    o.queuedAt
+      ? s.q(`DELETE FROM link_dirty WHERE tenant = ? AND src_key = ? AND queued_at = ?`, t, key, o.queuedAt)
+      : s.q(`DELETE FROM link_dirty WHERE tenant = ? AND src_key = ?`, t, key);
   let chars = 0;
-  let r: SourceResult;
   try {
+    const src = await s.source(key);
+    if (!src) {
+      if (!o.dry) await dropDirty().run();
+      return { key, missing: true, visibleChanged: false, chars: 0 };
+    }
+    const doc = src.doc;
     chars = doc.fragments.reduce((n, f) => n + f.text.length, 0);
     const rejected = await s.rejectedFingerprints(key);
-    r = await analyzeSource(doc, { loci: s, config: o.cfg, rejected });
+    let r: SourceResult = await analyzeSource(doc, { loci: s, config: o.cfg, rejected });
+    const existing = await s.forSource(key);
+    const fresh = o.reason === "loci" ? demoteAfterLociChange(existing, r.links) : r.links;
+    if (fresh !== r.links) r = { ...r, links: fresh };
+    const plan = planWrites(existing, fresh);
+    if (!o.dry) {
+      const stmts: D1PreparedStatement[] = [
+        ...plan.insert.map((d) => s.insertLink(d, o.runId)),
+        ...plan.update.map((u) => s.updateLink(u.id, u.draft, o.runId)),
+        ...plan.remove.map((id) => s.removeLink(id)),
+        // 처리한 글자의 해시(읽은 값) — 그 사이 새 글자가 들어왔으면 그것은 대기열에 남아 다음에 처리된다
+        s.q(
+          `INSERT INTO link_state (tenant, src_key, blocks_hash, engine_ver, scanned_at, fail_count, last_error) VALUES (?, ?, ?, ?, datetime('now'), 0, NULL)
+           ON CONFLICT (tenant, src_key) DO UPDATE SET blocks_hash = excluded.blocks_hash, engine_ver = excluded.engine_ver, scanned_at = excluded.scanned_at, fail_count = 0, last_error = NULL`,
+          t, key, src.blocksHash, ENGINE_VERSION,
+        ),
+        dropDirty(),
+      ];
+      await batchAll(s.db, stmts);
+    }
+    return { key, result: r, plan, counted: plan.counted, visibleChanged: visibleChange(existing, plan), chars };
   } catch (e) {
     const msg = String(e).slice(0, 500);
     if (o.dry) return { key, error: msg, visibleChanged: false, chars };
-    // 실패 수 +1, 3번째면 대기열에서 뺀다(같은 글이 매일 밤 예산을 먹지 않게) — 한 batch
-    const [st] = await s.db.batch([
-      s.q(
-        `INSERT INTO link_state (tenant, src_key, blocks_hash, engine_ver, scanned_at, fail_count, last_error) VALUES (?, ?, '', ?, datetime('now'), 1, ?)
-         ON CONFLICT (tenant, src_key) DO UPDATE SET fail_count = fail_count + 1, last_error = excluded.last_error, scanned_at = excluded.scanned_at
-         RETURNING fail_count`,
-        t, key, ENGINE_VERSION, msg,
-      ),
-      s.q(`DELETE FROM link_dirty WHERE tenant = ? AND src_key = ? AND (SELECT fail_count FROM link_state WHERE tenant = ? AND src_key = ?) >= ?`, t, key, t, key, MAX_FAILS),
-    ]);
-    const failCount = Number((st.results[0] as { fail_count?: number } | undefined)?.fail_count ?? 1);
-    return { key, error: msg, failCount, dropped: failCount >= MAX_FAILS, visibleChanged: false, chars };
+    // 실패 수 +1, 3번째면 대기열에서 뺀다(같은 글이 매일 밤 예산을 먹지 않게) — 한 batch. 기록마저 실패하면 오류만 돌려준다
+    try {
+      const [st] = await s.db.batch([
+        s.q(
+          `INSERT INTO link_state (tenant, src_key, blocks_hash, engine_ver, scanned_at, fail_count, last_error) VALUES (?, ?, '', ?, datetime('now'), 1, ?)
+           ON CONFLICT (tenant, src_key) DO UPDATE SET fail_count = fail_count + 1, last_error = excluded.last_error, scanned_at = excluded.scanned_at
+           RETURNING fail_count`,
+          t, key, ENGINE_VERSION, msg,
+        ),
+        s.q(`DELETE FROM link_dirty WHERE tenant = ? AND src_key = ? AND (SELECT fail_count FROM link_state WHERE tenant = ? AND src_key = ?) >= ?`, t, key, t, key, MAX_FAILS),
+      ]);
+      const failCount = Number((st.results[0] as { fail_count?: number } | undefined)?.fail_count ?? 1);
+      return { key, error: msg, failCount, dropped: failCount >= MAX_FAILS, visibleChanged: false, chars };
+    } catch (e2) {
+      return { key, error: `${msg} / 실패 기록도 실패: ${String(e2).slice(0, 200)}`, visibleChanged: false, chars };
+    }
   }
-  const existing = await s.forSource(key);
-  const fresh = o.reason === "loci" ? demoteAfterLociChange(existing, r.links) : r.links;
-  if (fresh !== r.links) r = { ...r, links: fresh };
-  const plan = planWrites(existing, fresh);
-  // 실행 기록에 셀 것 = 실제로 엔진 몫이 되는 결과(사람이 정한 언급·거절 지문은 planWrites 처럼 뺀다)
-  const settled = new Set(existing.filter((e) => e.origin !== "engine" || e.status === "approved").map((e) => e.mentionKey));
-  const rejectedFp = new Set(existing.filter((e) => e.status === "rejected").map((e) => e.fingerprint));
-  const counted = fresh.filter((d) => !settled.has(d.mentionKey) && !rejectedFp.has(d.fingerprint));
-  if (!o.dry) {
-    const stmts: D1PreparedStatement[] = [
-      ...plan.insert.map((d) => s.insertLink(d, o.runId)),
-      ...plan.update.map((u) => s.updateLink(u.id, u.draft, o.runId)),
-      ...plan.remove.map((id) => s.removeLink(id)),
-      s.q(
-        `INSERT INTO link_state (tenant, src_key, blocks_hash, engine_ver, scanned_at, fail_count, last_error)
-         SELECT tenant, src_key, blocks_hash, ?, datetime('now'), 0, NULL FROM link_sources WHERE tenant = ? AND src_key = ?
-         ON CONFLICT (tenant, src_key) DO UPDATE SET blocks_hash = excluded.blocks_hash, engine_ver = excluded.engine_ver, scanned_at = excluded.scanned_at, fail_count = 0, last_error = NULL`,
-        ENGINE_VERSION, t, key,
-      ),
-      s.q(`DELETE FROM link_dirty WHERE tenant = ? AND src_key = ?`, t, key),
-    ];
-    await batchAll(s.db, stmts);
-  }
-  return { key, result: r, plan, counted, visibleChanged: visibleChange(existing, plan), chars };
 }
 
 /** 실행 기록 한 행에 더할 숫자(link_runs) */

@@ -16,7 +16,7 @@ import { judgeConfig } from "./api/read.ts";
 import type { TenantConfig } from "./auth.ts";
 import type { D1Database, Env } from "./d1.ts";
 import { notifyChanged, type NotifyResult } from "./notify.ts";
-import { addStats, emptyStats, processSource, type RunStats } from "./process.ts";
+import { addStats, emptyStats, processSource, type ProcessOutcome, type RunStats } from "./process.ts";
 import { D1RunLog, D1Stores } from "./store/d1.ts";
 import { UsageMeter } from "./usage.ts";
 
@@ -52,7 +52,7 @@ interface Lane {
   t: TenantRow;
   s: D1Stores;
   cfg: ReturnType<typeof judgeConfig>;
-  queue: { key: string; reason: string }[];
+  queue: { key: string; reason: string; queuedAt: string }[];
   /** 이번 밤에 더 처리할 수 있는 출처 수 */
   allowance: number;
   runLog: D1RunLog;
@@ -68,7 +68,7 @@ interface Lane {
 export interface NightResult {
   skipped?: "locked";
   idle?: boolean;
-  stopped?: "cpu" | "queries" | "sources" | null;
+  stopped?: "cpu" | "queries" | "sources" | "error" | null;
   sources: number;
   queries: number;
   ms: number;
@@ -147,6 +147,7 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
         cpuMs: 0, created: 0, changed: [], failed: [],
       });
     }
+    try {
     // 대기열은 사용처마다 이번 깨어남에 쓸 만큼만 읽는다
     for (const l of lanes) l.queue = await l.s.queue(Math.min(budget.sources, l.allowance));
 
@@ -174,7 +175,10 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
           queries++;
         }
         const s0 = Date.now();
-        const o = await processSource(l.s, item.key, { cfg: l.cfg, runId: l.runId, dry: false, reason: item.reason });
+        // 한 출처의 오류가 깨어남 전체를 멈추지 않게(processSource 가 실패 수를 올리고, 여기서는 남은 오류만 잡는다)
+        const o = await processSource(l.s, item.key, { cfg: l.cfg, runId: l.runId, dry: false, reason: item.reason, queuedAt: item.queuedAt }).catch(
+          (e): ProcessOutcome => ({ key: item.key, error: String(e).slice(0, 500), visibleChanged: false, chars: 0 }),
+        );
         l.cpuMs += Date.now() - s0;
         addStats(l.stats, o);
         l.meter.add("chars_scanned", o.chars);
@@ -188,23 +192,33 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
       }
     }
 
-    // 사용처별 기록·사용량·알림
+    } catch (e) {
+      // 깨어남 중 예상 못한 오류 — 아래 기록·사용량·알림은 그래도 한다
+      console.error(`link-engine 실행 중단: ${String(e).slice(0, 300)}`);
+      res.stopped = res.stopped ?? "error";
+    }
+
+    // 사용처별 기록·사용량·알림 — 사용처 하나가 실패해도 나머지는 한다
     for (const l of lanes) {
       if (l.runId == null) continue;
-      l.meter.add("links_created", l.created);
-      l.meter.add("cpu_ms", l.cpuMs);
-      const note = l.failed.length ? JSON.stringify({ errors: l.failed.slice(0, 20) }).slice(0, 2000) : null;
-      await l.runLog.finish(l.runId, { ...l.stats, cpu_ms: l.cpuMs, queries: l.s.queries }, note);
-      await l.meter.statement(db, l.t.tenant).run();
-      queries += 2;
-      if (l.failed.length) console.error(`link-engine 실행 ${l.runId} ${l.t.tenant} 오류 ${l.failed.length}: ${l.failed.join(" | ").slice(0, 500)}`);
-      let notify: NotifyResult | undefined;
-      if (l.changed.length && l.t.webhook) {
-        notify = await notifyChanged(env, db, l.t.tenant, l.t.webhook, l.runId, l.changed);
-        queries++;
-        if (!notify.sent) console.error(`link-engine 알림 실패 ${l.t.tenant}: ${notify.status ?? ""} ${notify.error ?? ""}`);
+      try {
+        l.meter.add("links_created", l.created);
+        l.meter.add("cpu_ms", l.cpuMs);
+        const note = l.failed.length ? JSON.stringify({ errors: l.failed.slice(0, 20) }).slice(0, 2000) : null;
+        await l.runLog.finish(l.runId, { ...l.stats, cpu_ms: l.cpuMs, queries: l.s.queries }, note);
+        await l.meter.statement(db, l.t.tenant).run();
+        queries += 2;
+        if (l.failed.length) console.error(`link-engine 실행 ${l.runId} ${l.t.tenant} 오류 ${l.failed.length}: ${l.failed.join(" | ").slice(0, 500)}`);
+        let notify: NotifyResult | undefined;
+        if (l.changed.length && l.t.webhook) {
+          notify = await notifyChanged(env, db, l.t.tenant, l.t.webhook, l.runId, l.changed);
+          queries++;
+          if (!notify.sent) console.error(`link-engine 알림 실패 ${l.t.tenant}: ${notify.status ?? ""} ${notify.error ?? ""}`);
+        }
+        res.tenants.push({ tenant: l.t.tenant, run_id: l.runId, order: res.tenants.length, stats: l.stats, changed: l.changed.length, ...(notify ? { notify } : {}) });
+      } catch (e) {
+        console.error(`link-engine 실행 ${l.runId} ${l.t.tenant} 마무리 실패: ${String(e).slice(0, 300)}`);
       }
-      res.tenants.push({ tenant: l.t.tenant, run_id: l.runId, order: res.tenants.length, stats: l.stats, changed: l.changed.length, ...(notify ? { notify } : {}) });
     }
     return res;
   } finally {

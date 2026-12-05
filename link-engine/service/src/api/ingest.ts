@@ -70,7 +70,7 @@ export async function putSource(req: Request, a: Auth, s: D1Stores, key: string,
   if (textChanged)
     stmts.push(
       s.db
-        .prepare(`INSERT INTO link_dirty (tenant, src_key, reason) VALUES (?, ?, 'saved') ON CONFLICT (tenant, src_key) DO UPDATE SET reason = 'saved', queued_at = datetime('now')`)
+        .prepare(`INSERT INTO link_dirty (tenant, src_key, reason) VALUES (?, ?, 'saved') ON CONFLICT (tenant, src_key) DO UPDATE SET reason = 'saved', queued_at = strftime('%Y-%m-%d %H:%M:%f', 'now')`)
         .bind(a.tenant, key),
       // 글이 다시 저장되면 실패 수를 0으로(5.5) — 3번 실패로 빠졌던 글도 다시 대기열에
       s.db.prepare(`UPDATE link_state SET fail_count = 0, last_error = NULL WHERE tenant = ? AND src_key = ?`).bind(a.tenant, key),
@@ -136,7 +136,7 @@ export async function putChapter(req: Request, a: Auth, s: D1Stores, work: strin
       s.q(
         `INSERT INTO link_dirty (tenant, src_key, reason) SELECT DISTINCT tenant, src_key, 'loci' FROM links
           WHERE ${cond} AND status IN ('auto','pending','approved') ${scope}
-         ON CONFLICT (tenant, src_key) DO UPDATE SET reason = 'loci'`,
+         ON CONFLICT (tenant, src_key) DO UPDATE SET reason = 'loci', queued_at = strftime('%Y-%m-%d %H:%M:%f', 'now')`,
         ...binds, ...scopeBind,
       ),
       // 승인된 연결(사람·편집진)은 그대로 두고 근거에만 표시(사람 결정을 엔진이 뒤집지 않는다)

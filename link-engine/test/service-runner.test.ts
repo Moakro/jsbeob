@@ -90,6 +90,8 @@ describe("심야 실행기(로컬 wrangler dev --test-scheduled)", { skip: skip 
         `UPDATE link_tenants SET webhook = ${q(`${hookBase}/jsbeob`)} WHERE tenant = 'jsbeob';`,
         `INSERT INTO link_api_keys (key_hash, tenant, scopes, label) VALUES (${q(JS.hash)}, 'jsbeob', 'ingest,read,review,export,admin,shared', 't');`,
         `INSERT INTO link_api_keys (key_hash, tenant, scopes, label) VALUES (${q(T.hash)}, 'p4test', 'ingest,read,admin', 't');`,
+        // 리뷰 6: jsbeob 에 더 새 ingest 키가 4개 있어도 오래된 키(JS)로 서명을 확인할 수 있어야 한다
+        ...[1, 2, 3, 4].map((i) => `INSERT INTO link_api_keys (key_hash, tenant, scopes, label, created_at) VALUES (${q(newKey().hash)}, 'jsbeob', 'ingest', 'newer${i}', '2099-01-0${i} 00:00:00');`),
       ].join("\n"),
     );
     // 공용 서재(1단계 책)
@@ -156,7 +158,8 @@ describe("심야 실행기(로컬 wrangler dev --test-scheduled)", { skip: skip 
     const js = hooks.filter((h) => h.path === "/jsbeob");
     const p4 = hooks.filter((h) => h.path === "/p4test");
     assert.ok(js.length >= 1 && p4.length >= 1, `알림 jsbeob ${js.length} p4test ${p4.length}`);
-    assert.ok(js.every((h) => verify(h, JS.hash)), "jsbeob 알림 서명 = jsbeob 키 해시");
+    assert.ok(js.every((h) => verify(h, JS.hash)), "jsbeob 알림 서명 = jsbeob 키 해시(더 새 키가 4개 있어도 — 리뷰 6)");
+    assert.ok(js.every((h) => [...String(h.headers["x-link-engine-signature"]).matchAll(/v1=/g)].length === 5), "살아 있는 ingest 키마다 서명");
     assert.ok(p4.every((h) => verify(h, T.hash)) && !p4.some((h) => verify(h, JS.hash)), "p4test 알림은 p4test 키로만");
     const sent = new Set(js.flatMap((h) => JSON.parse(h.body).sources));
     const withAuto = [...mem.entries()].filter(([, r]) => r.links.some((l) => l.status === "auto")).map(([, r]) => r.srcKey);
@@ -272,5 +275,61 @@ describe("심야 실행기(로컬 wrangler dev --test-scheduled)", { skip: skip 
     // 되돌려 둔다
     await putCh(book.title, ch, seq);
     await drain();
+  });
+
+  test("리뷰 2: 쓰기(batch)에서 난 오류도 실패 수에 들어가고, 같은 깨어남의 다른 출처·기록·사용량은 계속", async () => {
+    const bad = "note:writefail";
+    const good = "note:after-writefail";
+    svc.sql(`CREATE TRIGGER t_writefail BEFORE INSERT ON links WHEN NEW.src_key = '${bad}' BEGIN SELECT RAISE(ABORT, 'boom'); END;`);
+    await call(T, "PUT", `/v1/sources/${enc(bad)}`, { title: "쓰기 실패", fragments: [{ block: "b1", field: "text", text: "어떤 글(화은당실기 7장 2절)." }] });
+    await call(T, "PUT", `/v1/sources/${enc(good)}`, { title: "뒤 글", fragments: [{ block: "b1", field: "text", text: "보통 글" }] });
+    const runs0 = n(`SELECT COUNT(*) AS n FROM link_runs WHERE tenant = 'p4test'`);
+    await svc.cron();
+    assert.equal(n(`SELECT fail_count AS n FROM link_state WHERE tenant = 'p4test' AND src_key = '${bad}'`), 1);
+    assert.match(svc.query(`SELECT last_error FROM link_state WHERE tenant = 'p4test' AND src_key = '${bad}'`)[0].last_error, /boom/);
+    assert.equal(n(`SELECT COUNT(*) AS n FROM link_dirty WHERE tenant = 'p4test' AND src_key = '${good}'`), 0, "뒤 출처도 처리됨");
+    const run = svc.query(`SELECT errors, sources_scanned, finished_at FROM link_runs WHERE tenant = 'p4test' ORDER BY id DESC LIMIT 1`)[0];
+    assert.equal(n(`SELECT COUNT(*) AS n FROM link_runs WHERE tenant = 'p4test'`), runs0 + 1);
+    assert.deepEqual([run.errors, run.sources_scanned, !!run.finished_at], [1, 1, true], "실행 기록 마무리됨");
+    await svc.cron();
+    await svc.cron();
+    assert.equal(n(`SELECT fail_count AS n FROM link_state WHERE tenant = 'p4test' AND src_key = '${bad}'`), 3);
+    assert.equal(dirty("p4test"), 0, "3번이면 대기열에서 빠짐");
+    svc.sql(`DROP TRIGGER t_writefail;`);
+  });
+
+  test("리뷰 3: 처리하는 동안 다시 저장되면 그 대기는 남고, link_state 에는 처리한(읽은) 글자 해시", async () => {
+    const key = "note:race";
+    await call(T, "PUT", `/v1/sources/${enc(key)}`, { title: "경쟁", fragments: [{ block: "b1", field: "text", text: "처음 글자" }] });
+    const oldHash = svc.query(`SELECT blocks_hash FROM link_sources WHERE tenant = 'p4test' AND src_key = '${key}'`)[0].blocks_hash;
+    // 실행기가 link_state 를 쓰는 순간(= 같은 batch 의 대기열 지우기 직전)에 '다시 저장'이 끼어든 것처럼
+    svc.sql(
+      `CREATE TRIGGER t_race AFTER INSERT ON link_state WHEN NEW.src_key = '${key}' BEGIN
+         UPDATE link_sources SET blocks_hash = 'new-hash', fragments = '[{"block":"b1","field":"text","text":"새 글자"}]' WHERE tenant = 'p4test' AND src_key = '${key}';
+         UPDATE link_dirty SET reason = 'saved', queued_at = strftime('%Y-%m-%d %H:%M:%f', 'now', '+1 second') WHERE tenant = 'p4test' AND src_key = '${key}';
+       END;`,
+    );
+    await svc.cron();
+    svc.sql(`DROP TRIGGER t_race;`);
+    assert.equal(svc.query(`SELECT blocks_hash FROM link_state WHERE tenant = 'p4test' AND src_key = '${key}'`)[0].blocks_hash, oldHash, "처리한 것은 옛 글자");
+    assert.equal(n(`SELECT COUNT(*) AS n FROM link_dirty WHERE tenant = 'p4test' AND src_key = '${key}'`), 1, "새 저장의 대기는 남음");
+    await drain();
+    assert.equal(svc.query(`SELECT blocks_hash FROM link_state WHERE tenant = 'p4test' AND src_key = '${key}'`)[0].blocks_hash, "new-hash", "다음 깨어남에 새 글자 처리");
+  });
+
+  test("리뷰 5: 되돌린(reverted) 연결은 다시 만들지 않고, 알림·links_created·자동 수에 안 들어간다", async () => {
+    const a = svc.query(`SELECT id, src_key, mention_key FROM links WHERE tenant = 'jsbeob' AND origin = 'engine' AND status = 'auto' ORDER BY id LIMIT 1`)[0];
+    assert.ok(a);
+    const others = n(`SELECT COUNT(*) AS n FROM links WHERE tenant = 'jsbeob' AND src_key = ${q(a.src_key)} AND origin = 'engine' AND status = 'auto' AND id <> ${q(a.id)}`);
+    svc.sql(`UPDATE links SET status = 'reverted' WHERE tenant = 'jsbeob' AND id = ${q(a.id)};
+             INSERT OR IGNORE INTO link_dirty (tenant, src_key, reason) VALUES ('jsbeob', ${q(a.src_key)}, 'manual');`);
+    const hooks0 = hooks.length;
+    const created0 = n(`SELECT COALESCE(SUM(links_created), 0) AS n FROM link_usage_daily WHERE tenant = 'jsbeob'`);
+    await drain();
+    assert.equal(n(`SELECT COUNT(*) AS n FROM links WHERE tenant = 'jsbeob' AND mention_key = ${q(a.mention_key)}`), 1, "되돌린 행만 남음");
+    assert.equal(n(`SELECT status = 'reverted' AS n FROM links WHERE id = ${q(a.id)}`), 1);
+    assert.equal(hooks.length, hooks0, "알림 없음");
+    assert.equal(n(`SELECT COALESCE(SUM(links_created), 0) AS n FROM link_usage_daily WHERE tenant = 'jsbeob'`), created0);
+    assert.equal(n(`SELECT links_auto AS n FROM link_runs WHERE tenant = 'jsbeob' ORDER BY id DESC LIMIT 1`), others, "자동 수 = 되돌린 것 빼고");
   });
 });

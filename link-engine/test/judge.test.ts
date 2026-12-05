@@ -170,4 +170,11 @@ describe("바뀐 점 쓰기(5.4)", () => {
     const p = planWrites([ex({ id: "r", status: "rejected", mentionKey: d.mentionKey + "-old", fingerprint: d.fingerprint })], [d]);
     assert.equal(p.insert.length, 0);
   });
+
+  test("되돌린(reverted) 연결과 같은 언급·대상은 다시 만들지도 세지도 않는다(리뷰 5)", async () => {
+    const d = await draftOf();
+    const p = planWrites([ex({ id: "rv", status: "reverted", mentionKey: d.mentionKey, fingerprint: d.fingerprint, tgtId: d.tgtId, tgtType: d.tgtType })], [d]);
+    assert.deepEqual([p.insert.length, p.update.length, p.remove.length, p.counted.length], [0, 0, 0, 0]);
+    assert.equal(planWrites([], [d]).counted.length, 1);
+  });
 });

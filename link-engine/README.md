@@ -93,7 +93,7 @@ curl -H "Authorization: Bearer <키>" http://localhost:8890/v1/whoami
 client.ts     엔진 부르기(service binding LINK_ENGINE + 비밀값 LINK_ENGINE_KEY). 실패·없음 → null(사이트는 연결 없이), 화면 읽기는 300ms·Cache API 5분
 fragments.ts  블록 → 출처 조각 / 서재 장 본문 / 편집진 연결(content_refs 와 같은 목록 + 위키 표시 중 사이트 대상으로 풀리는 것)
 sync.ts       보내기: 저장 때(syncAfterSave, waitUntil) · 한국 01:40 cron(지난 이틀 바뀐 글) · 관리자 전체 보내기
-              · 첫 전체 보내기 자동(P4): 01:40·01:48·01:56 cron 이 jsbeob D1 link_engine_push('full') 완료 전이면 120개씩 이어 보냄
+              · 첫 전체 보내기 자동(P4): 01:32·01:40·01:48·01:56 cron 이 jsbeob D1 link_engine_push('full') 완료 전이면 120개씩 이어 보냄(실패는 다음에 다시, 01:40 48시간 다시 보내기는 늘)
 hook.ts       POST /api/link-engine/changed(P4): 엔진 서명 확인 → 출처 연결 캐시 지우기 + KV page-cache:version 올리기(PAGE_CACHE 바인딩)
 wiki-kinds.ts 위키 표시 대상 분류(P1b): 인물 대상은 장소·지도 장소로 풀지 않음('화은당' ≠ 건물 화은당), '연결 안 함' 대상은 안 풂
 render.ts     화면 감싸기(6.2): 인용 상자 출처와 같은 <a class="ref-drawer">, 범위는 data-drawer-anchor-end

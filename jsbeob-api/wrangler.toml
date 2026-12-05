@@ -58,9 +58,9 @@ enabled = true
 
 # 편집진 올림함(intake/) 원본 1년 뒤 자동 삭제 — 하루 1번, 한국 03:00 (2026-11-27, intake.ts purgeExpiredIntakes)
 # 자료 연결 엔진에 바뀐 글 다시 보내기 — 하루 1번, 한국 01:40 (설계 link-engine 5.2-2, link/sync.ts nightlyResend)
-# 첫 전체 보내기 자동 — 한국 01:40·01:48·01:56 에 jsbeob D1 link_engine_push('full') 가 끝나지 않았으면 이어 보낸다(P4, linkEngineNightly).
-#   끝난 뒤엔 01:48·01:56 은 아무것도 안 한다(쿼리 1개).
+# 첫 전체 보내기 자동 — 한국 01:32·01:40·01:48·01:56 에 jsbeob D1 link_engine_push('full') 가 끝나지 않았으면 이어 보낸다(P4, linkEngineNightly).
+#   01:40 의 48시간 다시 보내기는 이와 관계없이 늘 돈다. 끝난 뒤엔 01:32·01:48·01:56 은 쿼리 1개로 끝난다.
 # 로컬 확인: wrangler dev --test-scheduled 로 띄우고 curl "http://localhost:<API 포트>/__scheduled?cron=0+18+*+*+*"
 #   (다시 보내기는 cron=40+16+*+*+*)
 [triggers]
-crons = ["0 18 * * *", "40 16 * * *", "48 16 * * *", "56 16 * * *"]
+crons = ["0 18 * * *", "32 16 * * *", "40 16 * * *", "48 16 * * *", "56 16 * * *"]
