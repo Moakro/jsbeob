@@ -30,11 +30,10 @@ service = "link-engine"
 
 # 비회원 페이지 캐시 버전(KV page-cache:version) — 사이트 Worker 의 SESSION KV 와 **같은 이름공간**이어야 한다(설계 link-engine 5.6, P4).
 # 엔진 알림(POST /api/link-engine/changed, link/hook.ts)이 연결이 바뀐 밤에 버전을 올린다. 바인딩이 없으면 연결 캐시만 지우고(5분 뒤 반영) 정상 동작.
-# 사이트의 SESSION 은 @astrojs/cloudflare 가 id 없이 붙여 자동 생성된 것이라 이 저장소에 id 가 없다 →
-# 운영 반영 때 오너가 `npx wrangler kv namespace list` 에서 사이트 SESSION 이름공간 id 를 찾아 아래 주석을 풀고 넣는다.
-# [[kv_namespaces]]
-# binding = "PAGE_CACHE"
-# id = "<사이트 SESSION KV 이름공간 id>"
+# 사이트 SESSION = 이름공간 'jsbeob-session'(@astrojs/cloudflare 자동 생성, 2026-12-05 운영 page-cache:version 키 확인).
+[[kv_namespaces]]
+binding = "PAGE_CACHE"
+id = "f755c7b0b60047ceb72816a1b62e3ab0"
 
 [placement]
 mode = "smart"
