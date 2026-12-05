@@ -6,12 +6,16 @@ import { parseStoredBlocks, refHref } from "../blocks";
 import { deleteSource, engineOn, forgetSource, putChapter, putEditorLinks, putSource, srcKey } from "./client";
 import { LIBRARY_WORKS, blockEditorLinks, chapterBlocks, hasWiki, sourceFragments, wikiEditorLinks } from "./fragments";
 
-/** 위키 표시 대상 이름 → 사이트 대상(공개된 것만). 우선순위: 장소 자료 > 지도 장소 > 소개 글 */
+/** 위키 표시 대상 이름 → 사이트 대상 후보들(공개된 것만). 우선순위: 장소 자료 > 지도 장소 > 소개 글.
+ *  후보를 다 두고, 잇는 쪽(fragments.ts wikiEditorLinks)이 대상 분류(wiki-kinds.ts)에 맞는 첫 후보를 고른다 */
 async function wikiNames(env) {
   const names = new Map();
   const put = (name, v) => {
     const k = (name ?? "").trim();
-    if (k && !names.has(k)) names.set(k, v);
+    if (!k) return;
+    const list = names.get(k) ?? [];
+    if (!list.some((x) => x.kind === v.kind)) list.push(v);
+    names.set(k, list);
   };
   const pl = await env.DB.prepare("SELECT id, name FROM places WHERE status='published' ORDER BY created_at").all();
   for (const r of pl.results ?? []) put(r.name, { kind: "place", id: r.id });
@@ -152,4 +156,136 @@ export async function nightlyResend(env) {
     offset = r.next;
   }
   return { since, sent, failed };
+}
+
+// ── 첫 전체 보내기 자동(오너 결정 2026-12-05, 설계 8장 P4) ──
+// 엔진 맞추기(02:00~)가 시작되기 전에 jsbeob 의 모든 대상(changedItems(since=null): 서재 장 → 장 아닌 글 → 장소 → 게시글)을
+// 엔진에 한 번 넣는다. 진행 위치는 jsbeob D1 link_engine_push('full') 에 두고, 한 번 깨어남에 FULL_PER_WAKE 개씩
+// 한국 01:32·01:40·01:48·01:56 cron 에서 이어 간다. 실패한 대상은 건너뛰고 failed_keys 에 적어 다음 깨어남에 먼저 다시 보낸다
+// (FULL_MAX_TRIES 번이면 포기하고 last_error 에 남김) — 한 곳에서 막혀 영원히 못 끝나는 일이 없다.
+// 진행 위치가 끝에 닿고 다시 보낼 실패가 없으면 done_at. 01:40 의 48시간 다시 보내기(5.2-2)는 전체 보내기와 관계없이 늘 돈다.
+// 엔진은 글자 해시가 같으면 무시하므로 다시 보내도 안전하다(다시 전체: DELETE FROM link_engine_push WHERE name='full').
+
+/** 이어 보내기 cron(wrangler.toml [triggers] 와 같게). RESEND_CRON 에는 48시간 다시 보내기도 */
+export const LINK_PUSH_CRONS = ["32 16 * * *", "40 16 * * *", "48 16 * * *", "56 16 * * *"];
+export const RESEND_CRON = "40 16 * * *";
+/** 한 번 깨어남에 보낼 대상 수 — 대상 하나 = 엔진 부르기 2~3번 + D1 1~2번 → 120개면 하위 요청 약 360·D1 약 250(한도 1,000 아래).
+ *  01:40 은 48시간 다시 보내기로 보낸 수만큼 줄인다 */
+const FULL_PER_WAKE = 120;
+/** 엔진이 연달아 이만큼 실패하면(엔진 멈춤) 이번 깨어남은 멈춘다 — 실패한 것은 failed_keys 로 다음에 */
+const FULL_STOP_AFTER_FAILS = 5;
+/** 한 대상을 이만큼 깨어남에서 실패하면 포기(last_error 에 남김, 다시 저장되면 저장 때 보내기·48시간 다시 보내기가 잡는다) */
+export const FULL_MAX_TRIES = 6;
+
+const itemKey = (it) => `${it.type}:${it.id}`;
+const parseFailed = (t) => {
+  try {
+    const o = JSON.parse(t || "{}");
+    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  } catch {
+    return {};
+  }
+};
+
+export async function fullPushStep(env, perWake = FULL_PER_WAKE) {
+  // 표가 없으면(마이그레이션 전) 여기서 오류 → 부르는 쪽은 48시간 다시 보내기만
+  let st = await env.DB.prepare("SELECT * FROM link_engine_push WHERE name='full'").first();
+  if (st?.done_at) return { state: "done", done_at: st.done_at };
+  if (!st) {
+    await env.DB.prepare("INSERT OR IGNORE INTO link_engine_push (name) VALUES ('full')").run();
+    st = { cursor_key: null, cursor_pos: 0 };
+  }
+  if (perWake <= 0) {
+    // 01:40 에 48시간 다시 보내기가 몫을 다 씀 — 깨어남만 센다
+    await env.DB.prepare("UPDATE link_engine_push SET wakes=wakes+1, updated_at=datetime('now') WHERE name='full'").run();
+    return { state: "partial", sent: 0, skipped: "no-budget" };
+  }
+  const failedPrev = parseFailed(st.failed_keys); // { 'article:<id>': 실패한 깨어남 수 }
+  const all = await changedItems(env, null);
+  const byKey = new Map(all.map((it) => [itemKey(it), it]));
+  let start = 0;
+  if (st.cursor_key) {
+    const i = all.findIndex((it) => itemKey(it) === st.cursor_key);
+    start = i >= 0 ? i + 1 : Math.min(st.cursor_pos ?? 0, all.length);
+  }
+  // 지난번 실패한 것 먼저(지워진 대상은 목록에서 빠짐), 그다음 진행 위치부터
+  const retry = Object.keys(failedPrev).filter((k) => byKey.has(k)).map((k) => ({ it: byKey.get(k), retry: true }));
+  const fresh = all.slice(start).map((it) => ({ it, retry: false }));
+  const work = [...retry, ...fresh].slice(0, perWake);
+  const names = work.length ? await wikiNames(env) : new Map();
+  const failedNow = {};
+  let pos = start;
+  let cursor = st.cursor_key;
+  let sent = 0;
+  let run = 0;
+  let lastError = null;
+  let stopped = false;
+  const gaveUp = [];
+  const done = new Set();
+  for (const { it, retry: isRetry } of work) {
+    const k = itemKey(it);
+    let r;
+    try {
+      r = await syncItem(env, it.type, it.id, { names });
+    } catch (e) {
+      r = { error: String(e).slice(0, 200) };
+    }
+    done.add(k);
+    const bad = r.error || r.source === "failed" || r.editor === "failed" || r.chapter === "failed";
+    if (bad) {
+      run++;
+      const tries = (failedPrev[k] ?? 0) + 1;
+      lastError = `${k}: ${r.error ?? JSON.stringify(r).slice(0, 150)}`;
+      if (tries >= FULL_MAX_TRIES) gaveUp.push(k);
+      else failedNow[k] = tries;
+    } else {
+      run = 0;
+      sent++;
+    }
+    if (!isRetry) {
+      pos = all.indexOf(it) + 1;
+      cursor = k;
+    }
+    if (run >= FULL_STOP_AFTER_FAILS) {
+      stopped = true; // 엔진이 멈춘 듯 — 남은 것은 다음 깨어남에
+      break;
+    }
+  }
+  // 이번에 손대지 못한 지난 실패는 그대로 둔다
+  for (const [k, n] of Object.entries(failedPrev)) if (!done.has(k) && byKey.has(k)) failedNow[k] = n;
+  if (gaveUp.length) lastError = `포기(${FULL_MAX_TRIES}번 실패): ${gaveUp.slice(0, 5).join(", ")}${gaveUp.length > 5 ? " …" : ""} · ${lastError ?? ""}`.slice(0, 500);
+  const finished = pos >= all.length && Object.keys(failedNow).length === 0;
+  const failed = Object.keys(failedNow).length;
+  await env.DB.prepare(
+    `UPDATE link_engine_push SET cursor_key=?, cursor_pos=?, total=?, sent=sent+?, failed=?, failed_keys=?, wakes=wakes+1, last_error=COALESCE(?, last_error),
+        updated_at=datetime('now'), done_at=CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE name='full'`
+  )
+    .bind(cursor, pos, all.length, sent, failed, JSON.stringify(failedNow), lastError, finished ? 1 : 0)
+    .run();
+  return { state: finished ? "finished" : "partial", total: all.length, from: start, to: pos, retried: retry.length, sent, failed, gave_up: gaveUp.length, stopped, last_error: lastError };
+}
+
+/**
+ * 한국 01:32·01:40·01:48·01:56 cron(LINK_PUSH_CRONS).
+ * 01:40 에는 늘 48시간 다시 보내기(전체 보내기 상태와 관계없이 — 안전망이 꺼지지 않게), 그 뒤 남은 몫으로 전체 보내기를 이어 간다.
+ * 표가 아직 없으면(마이그레이션 전) 다시 보내기만.
+ */
+export async function linkEngineNightly(env, cron) {
+  if (!engineOn(env)) return { skipped: "engine-off" };
+  const per = Math.max(1, Number(env.LINK_FULL_PUSH_PER_WAKE) || FULL_PER_WAKE);
+  let resend = null;
+  if (cron === RESEND_CRON) {
+    try {
+      resend = await nightlyResend(env);
+    } catch (e) {
+      resend = { error: String(e).slice(0, 200) };
+    }
+  }
+  let full;
+  try {
+    full = await fullPushStep(env, Math.max(0, per - (resend?.sent ?? 0)));
+  } catch (e) {
+    full = { state: "error", error: String(e).slice(0, 200) };
+  }
+  return resend ? { resend, full } : { full };
 }

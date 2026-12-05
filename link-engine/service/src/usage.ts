@@ -11,7 +11,11 @@ export function kstDay(now = Date.now()): string {
 
 /** 한 요청 동안 모았다가 끝에 한 문장으로 더한다 */
 export class UsageMeter {
-  private acc: Partial<Record<UsageField, number>> = { api_calls: 1 };
+  private acc: Partial<Record<UsageField, number>>;
+  /** apiCalls: 요청 하나 = 1, 심야 실행기 = 0 */
+  constructor(apiCalls = 1) {
+    this.acc = { api_calls: apiCalls };
+  }
   add(f: UsageField, n = 1): void {
     this.acc[f] = (this.acc[f] ?? 0) + n;
   }

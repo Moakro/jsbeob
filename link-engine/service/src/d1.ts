@@ -18,8 +18,19 @@ export interface D1Database {
   batch(statements: D1PreparedStatement[]): Promise<D1Result[]>;
 }
 
+/** service binding(다른 Worker 부르기) */
+export interface Fetcher {
+  fetch(input: string | Request, init?: RequestInit): Promise<Response>;
+}
+
 export interface Env {
   LINK_DB: D1Database;
+  /** 사용처 알림(5.6)용 service binding — link_tenants.webhook 의 'binding:<이름>/<경로>' 가 가리킨다(jsbeob: JSBEOB_API) */
+  [binding: string]: unknown;
+  /** 실행기 예산 덮어쓰기(시험용, wrangler dev --var). 운영은 비워 둔다 → 5.4 기본값 */
+  RUN_MAX_SOURCES?: string;
+  RUN_MAX_QUERIES?: string;
+  RUN_MAX_CPU_MS?: string;
 }
 
 /** batch 를 나눠 보낸다(문장 수가 많을 때) */

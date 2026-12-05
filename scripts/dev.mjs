@@ -64,7 +64,8 @@ if (mode !== "site" && process.env.LINK_ENGINE !== "0") {
   const enginePort = ports.api + 2000;
   if (await portInUse(enginePort)) console.log(`[engine] ${enginePort} 이 이미 사용 중 — 엔진은 띄우지 않는다.`);
   else {
-    const args = ["dev", "-c", "link-engine/service/wrangler.toml", "--port", String(enginePort)];
+    // --test-scheduled: 심야 실행기(P4)를 /__scheduled 로 직접 불러 볼 수 있게
+    const args = ["dev", "-c", "link-engine/service/wrangler.toml", "--port", String(enginePort), "--test-scheduled"];
     if (ports.isolated) args.push("--inspector-port", String(ports.api + 3000));
     run("engine", "35", bin("wrangler"), args, root);
   }

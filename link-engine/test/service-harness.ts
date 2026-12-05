@@ -40,6 +40,10 @@ export interface Service {
   base: string;
   state: string;
   sql(sql: string): void;
+  /** 읽기(SELECT) — 결과 행 */
+  query<T = Record<string, any>>(sql: string): T[];
+  /** cron 한 번(wrangler dev --test-scheduled 일 때만) */
+  cron(expr?: string): Promise<string>;
   stop(): Promise<void>;
 }
 
@@ -53,8 +57,8 @@ function wrangler(args: string[], state: string) {
   return r.stdout;
 }
 
-export async function startService(): Promise<Service> {
-  const state = process.env.LINK_SERVICE_STATE ?? path.join(SERVICE, ".wrangler", "test-state");
+export async function startService(opts: { name?: string; args?: string[] } = {}): Promise<Service> {
+  const state = process.env.LINK_SERVICE_STATE ?? path.join(SERVICE, ".wrangler", opts.name ?? "test-state");
   fs.rmSync(state, { recursive: true, force: true });
   fs.mkdirSync(state, { recursive: true });
   wrangler(["d1", "migrations", "apply", "link-engine-db", "--local"], state);
@@ -67,11 +71,19 @@ export async function startService(): Promise<Service> {
       fs.rmSync(f, { force: true });
     }
   };
+  const query = (text: string) => {
+    const out = wrangler(["d1", "execute", "link-engine-db", "--local", "--json", "--command", text], state);
+    const i = out.indexOf("[");
+    return i >= 0 ? (JSON.parse(out.slice(i))[0]?.results ?? []) : [];
+  };
+  // wrangler dev 번들 임시 폴더(service/.wrangler/tmp/<dev-…>)는 시험 파일끼리 함께 쓰는 곳이라 이 인스턴스가 만든 것만 지운다(동시에 시작하면 구분이 안 되므로 test:link 는 파일을 차례로 돈다)
+  const TMP = path.join(SERVICE, ".wrangler", "tmp");
+  const tmpBefore = new Set(fs.existsSync(TMP) ? fs.readdirSync(TMP) : []);
   const port = await freePort();
   const inspector = await freePort();
   const child: ChildProcess = spawn(
     WRANGLER,
-    ["dev", "-c", CONFIG, "--persist-to", state, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector), "--show-interactive-dev-session=false"],
+    ["dev", "-c", CONFIG, "--persist-to", state, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector), "--show-interactive-dev-session=false", ...(opts.args ?? [])],
     {
       cwd: REPO,
       env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false", WRANGLER_REGISTRY_PATH: path.join(state, "registry") },
@@ -102,6 +114,11 @@ export async function startService(): Promise<Service> {
     base,
     state,
     sql,
+    query,
+    async cron(expr = "*/20 17-19 * * *") {
+      const r = await fetch(`${base}/__scheduled?cron=${encodeURIComponent(expr)}`);
+      return r.text();
+    },
     async stop() {
       if (child.exitCode == null) {
         const done = new Promise((r) => child.once("exit", r));
@@ -120,7 +137,7 @@ export async function startService(): Promise<Service> {
         }
       }
       if (!process.env.LINK_SERVICE_KEEP) fs.rmSync(state, { recursive: true, force: true });
-      fs.rmSync(path.join(SERVICE, ".wrangler", "tmp"), { recursive: true, force: true }); // wrangler dev 번들 임시 폴더
+      for (const d of fs.existsSync(TMP) ? fs.readdirSync(TMP) : []) if (!tmpBefore.has(d)) fs.rmSync(path.join(TMP, d), { recursive: true, force: true });
     },
   };
 }

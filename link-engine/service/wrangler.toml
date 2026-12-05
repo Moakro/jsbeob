@@ -19,6 +19,14 @@ migrations_dir = "migrations"
 [observability]
 enabled = true
 
-# 심야 실행(5.1, 02:00~04:40 KST 20분마다)은 P4 에서 켠다:
-# [triggers]
-# crons = ["*/20 17-19 * * *"]
+# 사용처 알림(5.6) — 한 번 깨어남에서 화면 연결이 바뀐 출처 목록을 jsbeob API 에 보낸다(link_tenants.webhook
+# 'binding:JSBEOB_API/api/link-engine/changed', 서명은 jsbeob 키 해시로 — src/notify.ts). jsbeob API 도 이 Worker 를 binding 으로 부른다(서로 부름).
+[[services]]
+binding = "JSBEOB_API"
+service = "jsbeob-api-preview"
+
+# 심야 실행(5.1, 오너 결정 13): 02:00~04:40 KST, 20분마다 9번 — src/runner.ts.
+# 자체 예산 CPU 20초·쿼리 300·출처 40(5.4)은 Cloudflare 기본 한도(cron CPU 30초) 안이라 limits 는 두지 않는다.
+# 로컬: wrangler dev --test-scheduled 로 띄우고 curl "http://localhost:<포트>/__scheduled?cron=*/20+17-19+*+*+*"
+[triggers]
+crons = ["*/20 17-19 * * *"]

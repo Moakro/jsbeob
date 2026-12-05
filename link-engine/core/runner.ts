@@ -145,6 +145,8 @@ export interface WritePlan {
   update: { id: string; draft: LinkDraft }[];
   remove: string[];
   keep: string[];
+  /** 엔진 몫으로 남는 결과(insert·update·keep 의 초안) — 실행 기록에 셀 것 */
+  counted: LinkDraft[];
 }
 
 /**
@@ -152,14 +154,17 @@ export interface WritePlan {
  * human·editor·approved·rejected 는 건드리지 않고, 승인된 언급은 다시 판정하지 않으며, 거절 지문은 다시 만들지 않는다.
  */
 export function planWrites(existing: ExistingLink[], fresh: LinkDraft[]): WritePlan {
-  const plan: WritePlan = { insert: [], update: [], remove: [], keep: [] };
+  const plan: WritePlan = { insert: [], update: [], remove: [], keep: [], counted: [] };
   const mutable = (e: ExistingLink) => e.origin === "engine" && ["auto", "pending", "unresolved", "stale"].includes(e.status);
   const settled = new Set(existing.filter((e) => e.origin !== "engine" || e.status === "approved").map((e) => e.mentionKey));
   const rejected = new Set(existing.filter((e) => e.status === "rejected").map((e) => e.fingerprint));
   const byKey = new Map(existing.filter(mutable).map((e) => [`${e.mentionKey}|${e.tgtType}|${e.tgtId}`, e]));
+  // 같은 언급·같은 대상의 바꿀 수 없는 행(되돌림 reverted 등)이 있으면 새로 만들지 않는다(실행 되돌리기를 엔진이 다시 뒤집지 않게)
+  const fixed = new Set(existing.filter((e) => !mutable(e)).map((e) => `${e.mentionKey}|${e.tgtType}|${e.tgtId}`));
   const used = new Set<string>();
   for (const d of fresh) {
-    if (settled.has(d.mentionKey) || rejected.has(d.fingerprint)) continue;
+    if (settled.has(d.mentionKey) || rejected.has(d.fingerprint) || fixed.has(`${d.mentionKey}|${d.tgtType}|${d.tgtId}`)) continue;
+    plan.counted.push(d);
     const e = byKey.get(`${d.mentionKey}|${d.tgtType}|${d.tgtId}`);
     if (!e) {
       plan.insert.push(d);

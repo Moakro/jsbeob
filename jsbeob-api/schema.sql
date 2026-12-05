@@ -517,3 +517,19 @@ CREATE TABLE rate_limits (
   n     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (key, day)
 );
+
+-- 자료 연결 엔진 첫 전체 보내기 진행 상태 (2026-12-05, link/sync.ts linkEngineNightly)
+CREATE TABLE IF NOT EXISTS link_engine_push (
+  name         TEXT PRIMARY KEY,
+  cursor_key   TEXT,
+  cursor_pos   INTEGER NOT NULL DEFAULT 0,
+  total        INTEGER NOT NULL DEFAULT 0,
+  sent         INTEGER NOT NULL DEFAULT 0,
+  failed       INTEGER NOT NULL DEFAULT 0,
+  failed_keys  TEXT NOT NULL DEFAULT '{}',
+  wakes        INTEGER NOT NULL DEFAULT 0,
+  last_error   TEXT,
+  started_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  done_at      TEXT
+);
