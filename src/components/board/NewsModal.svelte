@@ -27,7 +27,7 @@
     (html ?? "").replace(/(<img\b[^>]*?) loading="lazy"/, '$1 fetchpriority="high"');
   // 주소로 바로 연 첫 글을 다 읽을 때까지 아래 목록 감춤 (CLS) — 목록 안에서 다른 글을 고를 때는 감추지 않는다
   let holdList = $state(!!openId);
-  // 아래 목록 탭 — 글을 열면 그 글의 탭(일정 글 → 일정, 나머지 → 소식), '전체 보기'는 전체.
+  // 아래 목록 탭 — 글을 열면 그 글의 탭(일정 글 → 일정, 나머지 → 소식), '전체 보기'는 옆 알림 상자에서 고른 탭(없으면 전체, 2026-12-05).
   // 바깥(상자·달력 등)에서 글을 열면 글을 읽고 나서 정하므로 그동안은 null(목록을 그리지 않음) (2026-12-02)
   let tab = $state<NewsTab | null>(null);
   let cfgP: Promise<void> | null = null;
@@ -102,7 +102,7 @@
     id = next;
     post = null;
     error = null;
-    tab = next ? kind : "all";
+    tab = next ? kind : (kind ?? "all");
     if (syncUrl) history.replaceState(history.state, "", next ? postHref("news", next) : returnUrl);
     await tick();
     root?.closest(".mf-back")?.scrollTo({ top: 0 });

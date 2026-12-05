@@ -17,7 +17,7 @@
     variant?: "box" | "list";
     /** list: 지금 보는 글 */
     on?: boolean;
-    /** list: 이 줄 위에 임박/끝난 일정 경계선 */
+    /** 이 줄 위에 임박/끝난 일정 경계선(일정 탭) */
     split?: boolean;
     /** list: 고르면 — kind = 일정 글이면 schedule, 나머지 news */
     onpick?: ((id: string, kind: "schedule" | "news") => void) | null;
@@ -50,7 +50,7 @@
     </button>
   </li>
 {:else}
-  <li class="row box" class:ended>
+  <li class="row box" class:ended class:split>
     <a href={postHref(n.board, n.id)} data-news-id={n.id}>
       {@render head()}
     </a>
@@ -131,6 +131,11 @@
   .box small {
     font-size: 0.85rem;
     padding-left: 2px;
+  }
+  /* 일정 탭 경계선 — 목록(list.split)과 같은 2px 진한 선, 줄 사이 간격(10px) 가운데 */
+  .box.split {
+    border-top: 2px solid var(--color-ink);
+    padding-top: 10px;
   }
 
   /* ── list: 쪽 목록(모바일 알림 탭·알림 창) — 줄마다 선, 넓으면 날짜가 오른쪽 ── */

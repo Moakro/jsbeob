@@ -1,5 +1,11 @@
 <script lang="ts" module>
   export type NewsTab = "all" | "schedule" | "news";
+  /** 알림 탭 — 알림 창 목록과 옆 알림 상자 머리줄(NewsBoxTabs)이 같이 쓴다 */
+  export const NEWS_TABS: { value: NewsTab; label: string }[] = [
+    { value: "all", label: "전체" },
+    { value: "schedule", label: "일정" },
+    { value: "news", label: "소식" },
+  ];
 </script>
 
 <script lang="ts">
@@ -38,11 +44,6 @@
      *  소식 글 주소로 들어와 좁은 화면 첫 칸이 '소식' 탭일 때 목록이 늦게 들어와 바닥글이 밀리지 않게(CLS) (2026-12-03) */
     initial?: { posts: PostSummary[]; page: number; pages: number } | null;
   } = $props();
-  const TABS: { value: NewsTab; label: string }[] = [
-    { value: "all", label: "전체" },
-    { value: "schedule", label: "일정" },
-    { value: "news", label: "소식" },
-  ];
 
   let rows = $state<PostSummary[]>(untrack(() => initial?.posts ?? []));
   let page = $state(untrack(() => initial?.page ?? 1));
@@ -122,7 +123,7 @@
       {#if ontab}
         <SubTabs
           label="알림 종류"
-          items={TABS.map((t) => ({ label: t.label, href: "#", value: t.value, on: t.value === tab }))}
+          items={NEWS_TABS.map((t) => ({ label: t.label, href: "#", value: t.value, on: t.value === tab }))}
           onselect={(t) => t.value !== tab && ontab(t.value as NewsTab)}
         />
       {/if}
