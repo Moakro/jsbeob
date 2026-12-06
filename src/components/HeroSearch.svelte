@@ -7,6 +7,7 @@
   import { onMount, tick } from "svelte";
   import { confirmDialog } from "../lib/confirm";
   import HdrSearchButton from "./HdrSearchButton.svelte";
+  import SiteSearchSubmit from "./SiteSearchSubmit.svelte";
   import { blurOnTouch, focusInput } from "../lib/touch";
 
   interface Sub {
@@ -252,9 +253,7 @@
         onclick={() => (open = true)}>{results.length}</button
       >
     {/if}
-    <button type="submit" class="hs-submit" aria-label="검색">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
-    </button>
+    <span class="hs-submit"><SiteSearchSubmit /></span>
   </form>
 {/snippet}
 
@@ -421,26 +420,12 @@
   .hs-reopen:hover {
     background: #ffffff2e;
   }
+  /* 검색 버튼(SiteSearchSubmit) 자리 — 크기만 여기서 정한다 */
   .hs-submit {
     flex: none;
-    width: 50px;
-    height: 50px;
+    display: flex;
     margin-left: 4px;
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: #ffffff24;
-    color: #fff;
-    cursor: pointer;
-    transition: background-color 0.15s;
-  }
-  .hs-submit:hover {
-    background: #ffffff3d;
-  }
-  .hs-submit:focus-visible {
-    outline: 2px solid #f5c84c;
-    outline-offset: 2px;
+    --ss-size: 50px;
   }
   .hs-panel {
     position: absolute;
@@ -633,9 +618,7 @@
     background: #ffffff0f;
   }
   .hs-drop .hs-submit {
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-md);
+    --ss-size: 40px;
   }
   .hs-drop .hero-search input {
     font-size: 1rem;
@@ -674,8 +657,7 @@
       padding: 0 6px;
     }
     .hs-submit {
-      width: 44px;
-      height: 44px;
+      --ss-size: 44px;
     }
     .hs-field .hs-panel {
       max-height: 62vh;
