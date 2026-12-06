@@ -3,7 +3,7 @@
 import { env } from "cloudflare:workers";
 import { DEFAULT_LIBRARY_CATEGORIES } from "./library";
 import { periodText, ymdWeekday } from "../data/date-text";
-import { albumPhotos } from "./image-view";
+import { albumFeeds } from "./image-view";
 
 type Opts = { preview?: boolean; viewer?: boolean };
 
@@ -112,8 +112,8 @@ export async function getDefaultOgImage(request: Request): Promise<string | null
 
 export const listRecentPhotos = async (request: Request, limit = 9) => {
   const r = await contentGet(`/api/posts?board=orialter&has_image=1&limit=${limit}`, request).catch(() => null);
-  // 사진마다 그 글(제목·날짜·글의 사진 전부)을 함께 — 크게 보기에서 같은 글 사진을 넘긴다 (2026-12-06)
-  return albumPhotos(r?.posts ?? []).slice(0, limit);
+  // 한 칸 = 피드 하나(대표 사진 = 첫 장). 크게 보기에서 그 피드 사진을 1장부터 넘긴다 (2026-12-06 오너)
+  return albumFeeds(r?.posts ?? []).slice(0, limit);
 };
 
 export const listRecentOrialter = async (request: Request, limit = 5) =>

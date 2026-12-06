@@ -2,6 +2,7 @@
   import { LEVEL } from "../../data/levels";
   // 오리알터 피드(밴드처럼) — 글·사진·유튜브 카드, 댓글 펼치기, 글 모달, 글쓰기(교인 회원 이상)·수정·삭제.
   // 검색어·회원 필터는 ORIALTER_FILTER_EVENT 로 받는다(오리알터 검색칸·회원 목록).
+  // 검색칸의 '사진' 옵션(orialterPhoto)이 켜지면 글 카드 대신 같은 조건의 사진 있는 피드를 앨범 가로 줄(AlbumRows)로 (2026-12-06 오너).
   // 복원(2026-11-01): 배포본 SSR(CommunityHome 청크)·클라이언트(_astro/OrialterFeed.*.js) 기준.
   import { onMount, tick } from "svelte";
   import {
@@ -22,6 +23,8 @@
   import ModalFrame from "../ModalFrame.svelte";
   import ShareIcon from "../ShareIcon.svelte";
   import PublishToggle from "./PublishToggle.svelte";
+  import AlbumRows from "./AlbumRows.svelte";
+  import { orialterPhoto } from "../../lib/orialter-photo.svelte";
 
   let { limit = 10, openId = null }: { limit?: number; openId?: string | null } = $props();
 
@@ -238,6 +241,7 @@
     const onPosted = async (e: Event) => {
       const d = (e as CustomEvent).detail;
       if (d) d.handled = true;
+      orialterPhoto.on = false;
       if (filter.q?.length || filter.author) {
         filter = {};
         syncUrl();
@@ -556,6 +560,15 @@
     </div>
   {/if}
 
+  {#if orialterPhoto.on}
+    {#key [filter.q?.join("\n"), filter.author].join("\t")}
+      <AlbumRows
+        q={filter.q}
+        author={filter.author}
+        empty={filter.author || filter.q?.length ? "해당하는 사진이 없습니다." : undefined}
+      />
+    {/key}
+  {:else}
   {#if loading && !posts.length}
     <p class="state loading-first">불러오는 중…</p>
   {:else if error}
@@ -751,6 +764,7 @@
     <button class="btn btn-ghost load-more" disabled={loading} onclick={() => load(false)}
       >{loading ? "불러오는 중…" : "더 보기"}</button
     >
+  {/if}
   {/if}
 
   <ModalFrame open={!!open} onclose={closePost} label="오리알터 글">
@@ -1636,6 +1650,8 @@
     .feed {
       gap: 8px;
       margin-inline: calc(-1 * var(--gutter));
+      /* 사진 옵션 결과(앨범 가로 줄)도 화면 끝까지, 피드 제목 줄만 페이지 여백 */
+      --ar-pad: var(--gutter);
     }
     .card,
     .from-bar {

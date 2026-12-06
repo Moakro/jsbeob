@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { ORIALTER_FILTER_EVENT } from "../../lib/api";
   import ModalFrame from "../ModalFrame.svelte";
-  import AlbumGrid from "./AlbumGrid.svelte";
+  import AlbumRows from "./AlbumRows.svelte";
   import OrialterMembers from "./OrialterMembers.svelte";
 
   let key = $state<string | null>(null);
@@ -33,7 +33,7 @@
 </script>
 
 <ModalFrame open={key === "album"} onclose={close} label="앨범" title="앨범" wide>
-  <div class="pad"><AlbumGrid /></div>
+  <div class="pad"><AlbumRows /></div>
 </ModalFrame>
 <ModalFrame open={key === "members"} onclose={close} label="회원" title="회원">
   <div class="pad"><OrialterMembers mode="list" /></div>
