@@ -51,6 +51,8 @@ export interface EntityAliasDef {
   target: string;
   mode: AliasMode;
   weight: number;
+  /** 이 별칭 행을 가진 사용처(link_aliases.tenant). 없으면 대상의 사용처. 사용처 행이 공용 대상을 가리키면 '덮어쓰기'(그 사용처에서만 mode 를 바꿈) */
+  tenant?: string;
 }
 
 export const SHARED = "shared";
@@ -105,8 +107,10 @@ export class EntityDict {
     this.tenant = tenant;
     for (const e of entities) if (e.tenant === SHARED || e.tenant === tenant) this.entities.set(e.key, e);
     const own = (a: EntityAliasDef) => this.entities.get(a.target);
-    const shared = aliases.filter((a) => own(a)?.tenant === SHARED);
-    const mine = aliases.filter((a) => own(a)?.tenant === tenant && tenant !== SHARED);
+    const rowTenant = (a: EntityAliasDef) => a.tenant ?? own(a)?.tenant;
+    const shared = aliases.filter((a) => rowTenant(a) === SHARED && own(a)?.tenant === SHARED);
+    // 사용처 행: 자기 대상의 별칭 + 공용 대상 덮어쓰기(예: jsbeob 에서만 '상제님' 자동 — 공용은 editor)
+    const mine = aliases.filter((a) => rowTenant(a) === tenant && tenant !== SHARED && !!own(a));
 
     for (const a of shared) {
       if (a.mode === "none") continue;
@@ -147,7 +151,14 @@ export class EntityDict {
       if (a.mode === "none" || forbidden.has(a.alias)) continue;
       put(a.alias, this.canonical(a.target), a.mode, false);
     }
-    for (const a of mine) if (a.weight > 0 && a.mode !== "none") put(a.alias, a.target, a.mode, true);
+    // 공용에서 위키 표시에서만 쓰는 이름(일반 칭호 등)은 사용처 대상 별칭(소개 글 meta.aliases 등)으로 들어와도 자동 찾기를 켜지 않는다 —
+    // 켜려면 공용 대상 덮어쓰기 행으로 분명히(리뷰 #117-2)
+    const sharedQuiet = new Set(shared.filter((a) => a.mode === "editor" || a.mode === "none").map((a) => a.alias));
+    for (const a of mine) {
+      if (a.weight <= 0 || a.mode === "none") continue;
+      if (own(a)!.tenant === SHARED) put(a.alias, this.canonical(a.target), a.mode, true);
+      else put(a.alias, a.target, sharedQuiet.has(a.alias) && a.mode === "auto" ? "editor" : a.mode, true);
+    }
     this.matchAliases = [...this.byAlias.keys()].filter((al) => al.length > 0 && this.byAlias.get(al)!.some((t) => t.mode === "auto" || t.mode === "caution")).sort();
   }
 

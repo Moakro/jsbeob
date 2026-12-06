@@ -248,10 +248,14 @@ export async function putEntities(req: Request, a: Auth, s: D1Stores) {
   }
   const ks = JSON.stringify(keep);
   stmts.push(
-    s.db.prepare(`DELETE FROM link_aliases WHERE tenant = ? AND kind <> 'work' AND substr(target, length(?) + 2) NOT IN (SELECT value FROM json_each(?))`).bind(a.tenant, a.tenant, ks),
+    // 이 사용처 대상의 별칭만(공용 대상 덮어쓰기 행 'shared:…' 은 그대로)
+    s.db
+      .prepare(`DELETE FROM link_aliases WHERE tenant = ? AND kind <> 'work' AND substr(target, 1, length(?) + 1) = ? || ':' AND substr(target, length(?) + 2) NOT IN (SELECT value FROM json_each(?))`)
+      .bind(a.tenant, a.tenant, a.tenant, a.tenant, ks),
     s.db.prepare(`DELETE FROM link_entities WHERE tenant = ? AND (kind || '/' || id) NOT IN (SELECT value FROM json_each(?))`).bind(a.tenant, ks),
   );
-  await batchAll(s.db, stmts, 100);
+  // 한 batch(트랜잭션) — 나눠 쓰면 중간에 실패·겹침 때 대상 별칭이 빈 채로 남을 수 있다(리뷰 #117-1). jsbeob 대상 약 30개 ≈ 150문장
+  await s.db.batch(stmts);
   return { entities: keep.length };
 }
 

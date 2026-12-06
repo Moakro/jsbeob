@@ -38,7 +38,7 @@ if (core.EntityDict && !args["no-entities"]) {
   const ents = snapshotEntities(snap, PERSON_SAME_AS);
   const tEnt = ents.map((e) => ({ key: `jsbeob:${e.kind}/${e.id}`, tenant: "jsbeob", kind: e.kind, id: e.id, title: e.title, url: null, context: null, selfKeys: e.meta.self_keys ?? [], sameAs: e.meta.same_as ?? null }));
   const tAl = ents.flatMap((e) => [...new Set(e.aliases)].map((a) => ({ alias: a, target: `jsbeob:${e.kind}/${e.id}`, mode: "auto", weight: 1 })));
-  dict = new core.EntityDict("jsbeob", [...s.entities, ...tEnt], [...s.aliases, ...tAl]);
+  dict = new core.EntityDict("jsbeob", [...s.entities, ...tEnt], [...s.aliases, ...(core.overrideAliases ? core.overrideAliases("jsbeob") : []), ...tAl]);
   dict.automaton();
   tDict = now() - t1;
 }

@@ -16,7 +16,7 @@ import { judgeConfig } from "./api/read.ts";
 import type { TenantConfig } from "./auth.ts";
 import type { D1Database, Env } from "./d1.ts";
 import { notifyChanged, type NotifyResult } from "./notify.ts";
-import { addStats, emptyStats, MAX_FAILS, processSource, recordFailure, stateVersion, type ProcessOutcome, type RunStats } from "./process.ts";
+import { addStats, emptyStats, MAX_FAILS, processSource, recordFailure, stateVersion, wikiChanged, type ProcessOutcome, type RunStats } from "./process.ts";
 import { D1RunLog, D1Stores, type SharedEntityRows } from "./store/d1.ts";
 import { UsageMeter } from "./usage.ts";
 
@@ -111,7 +111,12 @@ async function flush(l: Lane): Promise<void> {
   let written = false;
   if (all.length && all.length <= 200) {
     try {
-      await l.s.db.batch(all);
+      const res = await l.s.db.batch(all);
+      let off = 0;
+      for (const o of ok) {
+        if (wikiChanged(res, o.wikiIdx, off) > 0) o.visibleChanged = true;
+        off += o.stmts!.length;
+      }
       written = true;
     } catch (e) {
       console.error(`link-engine ${l.t.tenant} 묶어 쓰기 실패 → 출처마다 다시: ${String(e).slice(0, 200)}`);
@@ -120,7 +125,8 @@ async function flush(l: Lane): Promise<void> {
   for (const o of done) {
     if (o.stmts?.length && !written) {
       try {
-        await l.s.db.batch(o.stmts);
+        const res = await l.s.db.batch(o.stmts);
+        if (wikiChanged(res, o.wikiIdx) > 0) o.visibleChanged = true;
       } catch (e) {
         const f = await recordFailure(l.s, o.key, String(e).slice(0, 500), false, o.chars);
         Object.assign(o, { error: f.error, failCount: f.failCount, dropped: f.dropped, result: undefined, plan: undefined, counted: undefined, visibleChanged: false });

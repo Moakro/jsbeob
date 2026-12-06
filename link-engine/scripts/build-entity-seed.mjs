@@ -57,6 +57,9 @@ const C = { name: col("이름"), target: col("대상(위키 표시)"), hanja: co
 const MERGE = { "강순임 / 화은당": "강순임", 화은당: "강순임", 대선생: "강증산", 미륵존불: "강증산", "[시천주": "시천주", "[천지대신문": "천지대신문" };
 const KIND = { 인물: "person", 장소: "place", 용어: "term", "연도·때": "term", "연결 안 함": "person" };
 const GENERAL_TITLES = new Set(["상제", "옥황상제", "미륵불", "미륵존불", "彌勒尊佛"]);
+/** 공용에서는 위키 표시에서만(리뷰 #117-2): 다른 사용처(다른 교단)에서는 '상제님'·'대선생'이 다른 대상일 수 있다.
+ *  jsbeob 은 사용처 덮어쓰기(core/entity-overrides.ts)로 자동 찾기를 켠다 */
+const SHARED_EDITOR_ONLY = new Set(["상제님", "대선생"]);
 const REGION = ["고부", "古阜", "태인", "泰仁", "정읍", "井邑", "김제", "金堤", "금구", "金溝", "전주", "全州", "부안", "扶安", "모악산", "母嶽山"];
 const CONTEXT_PLACES = new Set(["대흥리", "백암리", "와룡리", "원평"]);
 const CAUTION_NAMES = new Set(["상생", "相生", "상극", "相克", "일심", "一心", "선도", "仙道", "해인", "海印", "구암"]);
@@ -80,7 +83,7 @@ for (const r of rows.slice(1)) {
   if (r[C.moakro].trim()) e.moakro = r[C.moakro].trim();
   let mode = "auto";
   if (cls === "연결 안 함") mode = "none";
-  else if (GENERAL_TITLES.has(name)) mode = "editor";
+  else if (GENERAL_TITLES.has(name) || SHARED_EDITOR_ONLY.has(name)) mode = "editor";
   else if (e.year || CAUTION_NAMES.has(name)) mode = "caution";
   else if (r[C.conf].trim() === "낮음" && !DECIDED.has(name) && !rawTarget.startsWith("[")) mode = "caution"; // '[시천주' 낮음은 표시 오류 탓
   if (CONTEXT_PLACES.has(name)) e.context = REGION;

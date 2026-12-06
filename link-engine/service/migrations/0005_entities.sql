@@ -146,9 +146,9 @@ INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, 
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '미륵존불', 'person', 'shared:person/강증산', 1, '{"mode":"editor"}', 7);
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '옥황상제', 'person', 'shared:person/강증산', 1, '{"mode":"editor"}', 8);
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '강증산', 'person', 'shared:person/강증산', 1, NULL, 9);
-INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '상제님', 'person', 'shared:person/강증산', 1, NULL, 10);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '상제님', 'person', 'shared:person/강증산', 1, '{"mode":"editor"}', 10);
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '姜甑山', 'person', 'shared:person/강증산', 1, NULL, 11);
-INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '대선생', 'person', 'shared:person/강증산', 1, NULL, 12);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '대선생', 'person', 'shared:person/강증산', 1, '{"mode":"editor"}', 12);
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '彌勒尊佛', 'person', 'shared:person/강증산', 1, '{"mode":"editor"}', 13);
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '興周', 'person', 'shared:person/강흥주', 1, NULL, 14);
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '桀紂', 'person', 'shared:person/걸-주', 1, '{"mode":"caution"}', 15);
@@ -354,5 +354,9 @@ INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, 
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '임인년', 'term', 'shared:term/임인년-1902', 1, '{"mode":"caution"}', 215);
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '정미년', 'term', 'shared:term/정미년-1907', 1, '{"mode":"caution"}', 216);
 INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('shared', '정축년', 'term', 'shared:term/정축년-1877', 1, '{"mode":"caution"}', 217);
+-- 사용처 덮어쓰기(core/entity-overrides.ts): 공용에서는 위키 표시에서만 쓰는 이름을 그 사용처에서만 자동 찾기에. 끄려면 그 행만 지운다
+DELETE FROM link_aliases WHERE tenant <> 'shared' AND kind <> 'work' AND target LIKE 'shared:%';
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('jsbeob', '상제님', 'person', 'shared:person/강증산', 1, NULL, 0);
+INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES ('jsbeob', '대선생', 'person', 'shared:person/강증산', 1, NULL, 1);
 -- 글마다 첫 언급만(설계 4.7, 오너 결정 7) — jsbeob 켬
 UPDATE link_tenants SET config = json_set(CASE WHEN json_valid(config) THEN config ELSE '{}' END, '$.first_mention_only', json('true')) WHERE tenant = 'jsbeob';

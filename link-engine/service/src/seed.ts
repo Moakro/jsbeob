@@ -4,6 +4,7 @@
 // API 키는 시드에 넣지 않는다(scripts/key.mjs 로 만들어 따로 넣음).
 
 import { SHARED_ENTITIES } from "../../core/entity-seed.ts";
+import { TENANT_ALIAS_OVERRIDES } from "../../core/entity-overrides.ts";
 import type { EntitySeed } from "../../core/entities.ts";
 import { SEED, type WorkDict } from "../../core/works.ts";
 
@@ -117,7 +118,37 @@ export function entitySeedSql(seed: EntitySeed[] = SHARED_ENTITIES): string {
   for (const e of r.entities) out.push(`INSERT INTO link_entities (tenant, kind, id, title, meta) VALUES (${[e.tenant, e.kind, e.id, e.title, e.meta].map(q).join(", ")});`);
   for (const a of r.aliases)
     out.push(`INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES (${[a.tenant, a.alias, a.kind, a.target, a.weight, a.meta, a.ord].map(q).join(", ")});`);
+  out.push(...overrideLines());
   out.push("-- 글마다 첫 언급만(설계 4.7, 오너 결정 7) — jsbeob 켬");
   out.push(`UPDATE link_tenants SET config = json_set(CASE WHEN json_valid(config) THEN config ELSE '{}' END, '$.first_mention_only', json('true')) WHERE tenant = 'jsbeob';`);
+  return out.join("\n") + "\n";
+}
+
+/** 사용처 덮어쓰기 행(core/entity-overrides.ts) — 공용에서 위키 표시에서만 쓰는 이름을 그 사용처에서만 자동 찾기에(리뷰 #117-2) */
+function overrideLines(): string[] {
+  const out = [
+    "-- 사용처 덮어쓰기(core/entity-overrides.ts): 공용에서는 위키 표시에서만 쓰는 이름을 그 사용처에서만 자동 찾기에. 끄려면 그 행만 지운다",
+    `DELETE FROM link_aliases WHERE tenant <> 'shared' AND kind <> 'work' AND target LIKE 'shared:%';`,
+  ];
+  for (const [i, o] of TENANT_ALIAS_OVERRIDES.entries()) {
+    const kind = o.target.slice(o.target.indexOf(":") + 1, o.target.indexOf("/"));
+    out.push(`INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES (${[o.tenant, o.alias, kind, o.target, 1, o.mode === "auto" ? null : JSON.stringify({ mode: o.mode }), i].map(q).join(", ")});`);
+  }
+  return out;
+}
+
+/**
+ * migrations/0006_entity_overrides.sql — #117 리뷰 반영(2026-12-06). 0005 를 이미 넣은 D1(로컬)도 같은 상태가 되게:
+ * 공용 별칭 mode 를 시드와 맞추고('상제님'·'대선생' → editor) 사용처 덮어쓰기 행을 넣는다. 0005 와 함께 돌려도 같은 결과.
+ */
+export function entityOverrideSql(seed: EntitySeed[] = SHARED_ENTITIES): string {
+  const out = [
+    "-- #117 리뷰 반영(2026-12-06) — 자동 생성(link-engine/service/src/seed.ts entityOverrideSql), 손으로 고치지 않는다.",
+    "-- 공용 별칭 mode 를 시드(core/entity-seed.ts)와 맞추고, 사용처 덮어쓰기(core/entity-overrides.ts)를 넣는다. 여러 번 돌려도 같은 결과.",
+  ];
+  for (const e of seed)
+    for (const [alias, mode] of e.aliases)
+      out.push(`UPDATE link_aliases SET meta = ${q(mode === "auto" ? null : JSON.stringify({ mode }))} WHERE tenant = 'shared' AND alias = ${q(alias)} AND target = ${q(`shared:${e.kind}/${e.id}`)};`);
+  out.push(...overrideLines());
   return out.join("\n") + "\n";
 }

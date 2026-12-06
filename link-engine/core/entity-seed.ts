@@ -7,7 +7,7 @@ import type { EntitySeed } from "./entities.ts";
 
 export const SHARED_ENTITIES: EntitySeed[] = [
   { kind: "person", id: "강순임", title: "강순임", aliases: [["강순임", "auto"], ["화은당", "auto"], ["화은당선사님", "auto"], ["화은당 선사", "auto"], ["화은당선사", "auto"]], marks: 27 },
-  { kind: "person", id: "강증산", title: "강증산", hanja: "姜甑山", aliases: [["상제", "editor"], ["미륵불", "editor"], ["미륵존불", "editor"], ["옥황상제", "editor"], ["강증산", "auto"], ["상제님", "auto"], ["姜甑山", "auto"], ["대선생", "auto"], ["彌勒尊佛", "editor"]], marks: 223 },
+  { kind: "person", id: "강증산", title: "강증산", hanja: "姜甑山", aliases: [["상제", "editor"], ["미륵불", "editor"], ["미륵존불", "editor"], ["옥황상제", "editor"], ["강증산", "auto"], ["상제님", "editor"], ["姜甑山", "auto"], ["대선생", "editor"], ["彌勒尊佛", "editor"]], marks: 223 },
   { kind: "person", id: "강흥주", title: "강흥주", aliases: [["興周", "auto"]], marks: 1 },
   { kind: "person", id: "걸-주", title: "걸·주", aliases: [["桀紂", "caution"]], marks: 1 },
   { kind: "person", id: "공자", title: "공자", hanja: "孔子", aliases: [["공자", "auto"], ["孔子", "auto"]], marks: 31 },
