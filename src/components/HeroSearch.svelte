@@ -228,9 +228,6 @@
 {#snippet searchForm()}
   <form class="hero-search" class:has-panel={open} role="search" action="#" onsubmit={submit}>
     <label class="sr-only" for={inputId}>사이트 검색</label>
-    <svg class="hs-ico" viewBox="0 0 24 24" aria-hidden="true"
-      ><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg
-    >
     <input
       id={inputId}
       bind:value={query}
@@ -378,10 +375,6 @@
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-  .hs-ico {
-    flex: none;
-    color: #ffffff9e;
   }
   .hero-search input {
     flex: 1;
