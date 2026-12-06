@@ -4,27 +4,8 @@
 import { PRIVATE_BOARDS_SQL } from "../boards";
 import { parseStoredBlocks, refHref } from "../blocks";
 import { deleteSource, engineOn, forgetSource, putChapter, putEditorLinks, putSource, srcKey } from "./client";
-import { LIBRARY_WORKS, blockEditorLinks, chapterBlocks, hasWiki, sourceFragments, wikiEditorLinks } from "./fragments";
-
-/** 위키 표시 대상 이름 → 사이트 대상 후보들(공개된 것만). 우선순위: 장소 자료 > 지도 장소 > 소개 글.
- *  후보를 다 두고, 잇는 쪽(fragments.ts wikiEditorLinks)이 대상 분류(wiki-kinds.ts)에 맞는 첫 후보를 고른다 */
-async function wikiNames(env) {
-  const names = new Map();
-  const put = (name, v) => {
-    const k = (name ?? "").trim();
-    if (!k) return;
-    const list = names.get(k) ?? [];
-    if (!list.some((x) => x.kind === v.kind)) list.push(v);
-    names.set(k, list);
-  };
-  const pl = await env.DB.prepare("SELECT id, name FROM places WHERE status='published' ORDER BY created_at").all();
-  for (const r of pl.results ?? []) put(r.name, { kind: "place", id: r.id });
-  const pt = await env.DB.prepare("SELECT id, name FROM map_points WHERE status='published' ORDER BY created_at").all();
-  for (const r of pt.results ?? []) put(r.name, { kind: "point", id: r.id });
-  const ar = await env.DB.prepare("SELECT id, title FROM articles WHERE status='published' AND section='about' ORDER BY created_at").all();
-  for (const r of ar.results ?? []) put(r.title, { kind: "article", id: r.id });
-  return names;
-}
+import { syncEntities } from "./entities";
+import { LIBRARY_WORKS, blockEditorLinks, chapterBlocks, sourceFragments, wikiEditorLinks } from "./fragments";
 
 async function loadSource(env, type, id) {
   if (type === "article") {
@@ -68,13 +49,15 @@ async function chapterSeq(env, row) {
  * 글 하나를 엔진에 보낸다: 출처 조각 + 편집진 연결(블록 표시·위키 표시) + (공개된 서재 장이면) 장 본문.
  * 엔진이 꺼져 있으면 아무것도 안 한다. 돌려주는 값은 시험·관리용 요약.
  */
-export async function syncItem(env, type, id, opts: { names?: Map<string, any> } = {}) {
+export async function syncItem(env, type, id, opts: { entities?: boolean } = {}) {
   if (!engineOn(env)) return { key: srcKey(type, id), skipped: "engine-off" };
   const key = srcKey(type, id);
   const s = await loadSource(env, type, id);
   if (!s) {
     await deleteSource(env, key);
     await forgetSource(key);
+    // 지운 장소·소개 글이 대상 사전에 남지 않게(P6)
+    if (opts.entities !== false && (type === "place" || type === "article")) await syncEntities(env);
     return { key, deleted: true };
   }
   const out: any = { key, visibility: s.public ? "public" : "private" };
@@ -86,8 +69,7 @@ export async function syncItem(env, type, id, opts: { names?: Map<string, any> }
     fragments: sourceFragments(s.blocks)
   });
   out.source = src ? (src.changed ? "changed" : "same") : "failed";
-  const names = hasWiki(s.blocks) ? opts.names ?? (await wikiNames(env)) : new Map();
-  const editor = [...blockEditorLinks(s.blocks), ...wikiEditorLinks(s.blocks, names)];
+  const editor = [...blockEditorLinks(s.blocks), ...wikiEditorLinks(s.blocks)];
   const ed = await putEditorLinks(env, key, editor);
   out.editor = ed ? ed.editor_links : "failed";
   // 공용 서재(2.6): 공개된 책의 공개된 장만
@@ -100,6 +82,11 @@ export async function syncItem(env, type, id, opts: { names?: Map<string, any> }
       blocks: chapterBlocks(s.blocks)
     });
     out.chapter = ch ? ch.loci : "failed";
+  }
+  // 장소·인물 소개 글이면 대상 사전도(이름·별칭이 바뀌었을 수 있음, P6) — 여러 글을 보낼 때는 부르는 쪽이 한 번만
+  if (opts.entities !== false && (type === "place" || (type === "article" && s.row.section === "about" && s.row.kind === "person"))) {
+    const e = await syncEntities(env);
+    out.entities = e.entities ?? e.skipped;
   }
   await forgetSource(key);
   return out;
@@ -133,11 +120,12 @@ export async function resend(env, { since = null, offset = 0, limit = 60 } = {})
   if (!engineOn(env)) return { skipped: "engine-off" };
   const all = await changedItems(env, since);
   const part = all.slice(offset, offset + limit);
-  const names = await wikiNames(env);
+  // 대상 사전을 먼저(한 번) — 글을 보내기 전에 장소·인물이 엔진 사전에 있어야 위키 표시가 풀린다(P6)
+  const entities = offset === 0 ? await syncEntities(env) : null;
   const results = [];
-  for (const it of part) results.push(await syncItem(env, it.type, it.id, { names }));
+  for (const it of part) results.push(await syncItem(env, it.type, it.id, { entities: false }));
   const failed = results.filter((r) => r.source === "failed" || r.editor === "failed" || r.chapter === "failed").length;
-  return { total: all.length, offset, sent: part.length, next: offset + part.length < all.length ? offset + part.length : null, failed, results };
+  return { total: all.length, offset, sent: part.length, next: offset + part.length < all.length ? offset + part.length : null, failed, ...(entities ? { entities: entities.entities ?? entities.skipped } : {}), results };
 }
 
 /** 한국 01:40 cron(`40 16 * * *`) — 지난 이틀 사이 바뀐 글을 다시 보낸다(저장 때 보내기 실패·D1 직접 수정 안전망, 5.2-2) */
@@ -212,7 +200,8 @@ export async function fullPushStep(env, perWake = FULL_PER_WAKE) {
   const retry = Object.keys(failedPrev).filter((k) => byKey.has(k)).map((k) => ({ it: byKey.get(k), retry: true }));
   const fresh = all.slice(start).map((it) => ({ it, retry: false }));
   const work = [...retry, ...fresh].slice(0, perWake);
-  const names = work.length ? await wikiNames(env) : new Map();
+  // 대상 사전(P6)을 먼저 — 위키 표시·장소 이름이 엔진에서 풀리도록. 실패해도 글 보내기는 계속(다음 깨어남·01:40 에 다시)
+  if (work.length) await syncEntities(env).catch(() => null);
   const failedNow = {};
   let pos = start;
   let cursor = st.cursor_key;
@@ -226,7 +215,7 @@ export async function fullPushStep(env, perWake = FULL_PER_WAKE) {
     const k = itemKey(it);
     let r;
     try {
-      r = await syncItem(env, it.type, it.id, { names });
+      r = await syncItem(env, it.type, it.id, { entities: false });
     } catch (e) {
       r = { error: String(e).slice(0, 200) };
     }

@@ -49,6 +49,9 @@ export async function stage1HumanLinks(): Promise<{ drafts: LinkDraft[]; cands: 
 
 const q = (v: unknown) => (v == null ? "NULL" : typeof v === "number" ? String(v) : `'${String(v).replace(/'/g, "''")}'`);
 
+/** 이 SQL 을 만든 때(2026-12-04, P3)의 엔진 버전 — 운영에 이미 넣은 행과 같게 고정(엔진 버전이 올라도 바뀌지 않음) */
+const STAGE1_VER = "cite@1";
+
 export function toSql(drafts: LinkDraft[], cands: number): string {
   const head =
     `-- 1단계 사람 대조분 → 엔진 연결 표 human/approved (설계 4.1-4, 8장 P3). 만든 것: link-engine/scripts/stage1-human.ts — 손으로 고치지 않는다.\n` +
@@ -56,10 +59,10 @@ export function toSql(drafts: LinkDraft[], cands: number): string {
     `-- 🔒 운영(--remote)은 오너 승인 뒤. 여러 번 넣어도 같은 결과(같은 언급·대상이면 human/approved 로 덮음).\n`;
   const rows = drafts.map((d) => {
     const id = "h1" + hash64(`${d.mentionKey}|${d.tgtType}|${d.tgtId}`).slice(0, 12);
-    const ev = JSON.stringify({ ...d.evidence, reason: "1단계 인용 조사(2026-12-04) 사람 대조" });
+    const ev = JSON.stringify({ ...d.evidence, engine: STAGE1_VER, reason: "1단계 인용 조사(2026-12-04) 사람 대조" });
     return (
       `INSERT INTO links (tenant, id, matcher, src_key, src_block, src_field, surface, occurrence, start_at, end_at, tgt_type, tgt_id, tgt_chapter, tgt_anchor, tgt_anchor_end, score, evidence, ambiguity, origin, status, mention_key, fingerprint, engine_ver, reviewed_by, reviewed_at)\n` +
-      `  VALUES ('jsbeob', ${q(id)}, 'cite', ${q(d.srcKey)}, ${q(d.srcBlock)}, ${q(d.srcField)}, ${q(d.surface)}, ${d.occurrence}, ${d.startAt}, ${d.endAt}, ${q(d.tgtType)}, ${q(d.tgtId)}, ${q(d.tgtChapter)}, ${q(d.tgtAnchor)}, ${q(d.tgtAnchorEnd)}, ${q(d.score)}, ${q(ev)}, NULL, 'human', 'approved', ${q(d.mentionKey)}, ${q(d.fingerprint)}, ${q(d.engineVer)}, 'stage1', '2026-12-04 00:00:00')\n` +
+      `  VALUES ('jsbeob', ${q(id)}, 'cite', ${q(d.srcKey)}, ${q(d.srcBlock)}, ${q(d.srcField)}, ${q(d.surface)}, ${d.occurrence}, ${d.startAt}, ${d.endAt}, ${q(d.tgtType)}, ${q(d.tgtId)}, ${q(d.tgtChapter)}, ${q(d.tgtAnchor)}, ${q(d.tgtAnchorEnd)}, ${q(d.score)}, ${q(ev)}, NULL, 'human', 'approved', ${q(d.mentionKey)}, ${q(d.fingerprint)}, ${q(STAGE1_VER)}, 'stage1', '2026-12-04 00:00:00')\n` +
       `  ON CONFLICT (tenant, mention_key, tgt_type, tgt_id) DO UPDATE SET origin = 'human', status = 'approved', ambiguity = NULL, reviewed_by = 'stage1', reviewed_at = '2026-12-04 00:00:00', updated_at = datetime('now');`
     );
   });

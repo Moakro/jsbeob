@@ -28,4 +28,4 @@ export const DEFAULT_CONFIG: JudgeConfig = {
 };
 
 /** 엔진 버전 = 플러그인 버전 묶음(2.1). 바뀌면 전체 재검사 대상(5.2) */
-export const ENGINE_VERSION = "cite@1";
+export const ENGINE_VERSION = "cite@1+entity@1";

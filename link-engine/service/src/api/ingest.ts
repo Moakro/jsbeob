@@ -1,6 +1,7 @@
 // 엔진 API v1 '보내기'(설계 2.7): 출처 자료·서재 장·사전 대상·편집진 연결.
 
 import type { ChapterInput } from "../../../core/loci.ts";
+import { ENGINE_VERSION } from "../../../core/config.ts";
 import { hash64 } from "../../../core/normalize.ts";
 import { fingerprint, mentionKey } from "../../../core/runner.ts";
 import type { Fragment, Mention } from "../../../core/types.ts";
@@ -151,26 +152,107 @@ export async function putChapter(req: Request, a: Auth, s: D1Stores, work: strin
   return { work, edition, ref, owner: own.tenant === SHARED ? SHARED : "tenant", loci: loci.length, verses: loci.filter((l) => l.level === "verse").length, changed: changed.length };
 }
 
-/** 사용처 전용 장소·인물·용어 대상(2단계 matcher 의 사전, P6 에서 씀) */
+// ── 장소·인물·용어 대상(P6, 설계 2.5·2.7·4.7) ───────────────────────────
+// 사용처 대상 = 그 사용처 화면이 있는 것(jsbeob: 장소·지도 장소·인물 소개 글). id 는 사용처가 정하고(jsbeob 은 출처 키 모양 'place:<id>'),
+// 공용 사전(위키 220종) 대상과 같은 것이면 meta.same_as(['person/강증산']) 로 '대신'한다 — 없으면 같은 종류·같은 이름이면 자동으로.
+// meta.self_keys = 이 대상 자신의 출처 키(자기 페이지 안 언급은 잇지 않음), meta.context = 같은 글에 있어야 확실한 지역 이름.
+// 별칭은 글자 또는 {alias, mode: auto|caution|editor|none, weight}. weight<0 이면 그 글자로 공용 대상을 찾지 않게 끈다.
+// 대상이 바뀌면 사전 지문이 바뀌어 이 사용처 출처를 밤마다 조금씩 다시 본다(runner 의 재검사, 5.2-4).
+
+const KINDS = ["place", "person", "term"];
+const MODES = ["auto", "caution", "editor", "none"];
+const MAX_ENTITIES = 2000;
+
+interface EntityIn {
+  kind?: string;
+  id?: string;
+  title: string;
+  url?: string | null;
+  meta?: Record<string, unknown> | null;
+  aliases?: (string | { alias: string; mode?: string; weight?: number })[];
+}
+
+function entityStatements(s: D1Stores, tenant: string, kind: string, id: string, body: EntityIn) {
+  need(KINDS.includes(kind), "kind 는 place|person|term");
+  need(typeof id === "string" && id.length > 0 && id.length <= 200 && !id.includes("/"), "id 는 '/' 없는 200자 이하 문자열");
+  need(typeof body.title === "string" && body.title.trim(), "title 이 필요합니다");
+  const meta = body.meta && typeof body.meta === "object" ? { ...body.meta } : {};
+  for (const k of ["same_as", "self_keys", "context"]) if (k in meta) need(Array.isArray(meta[k]) && (meta[k] as unknown[]).every((x) => typeof x === "string"), `meta.${k} 는 문자열 배열`);
+  const al = new Map<string, { mode: string; weight: number }>();
+  for (const x of [body.title, ...(body.aliases ?? [])]) {
+    const o = typeof x === "string" ? { alias: x } : x;
+    need(o && typeof o.alias === "string", "aliases[] 는 글자 또는 {alias, mode?, weight?}");
+    const a = o.alias.trim();
+    if (!a) continue;
+    const mode = o.mode ?? "auto";
+    need(MODES.includes(mode), "alias mode 는 auto|caution|editor|none");
+    al.set(a, { mode, weight: typeof o.weight === "number" ? o.weight : 1 });
+  }
+  const target = `${tenant}:${kind}/${id}`;
+  return {
+    target,
+    aliases: [...al.keys()],
+    stmts: [
+      s.db
+        .prepare(
+          `INSERT INTO link_entities (tenant, kind, id, title, url, meta, updated_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+           ON CONFLICT (tenant, kind, id) DO UPDATE SET title = excluded.title, url = excluded.url, meta = excluded.meta, updated_at = excluded.updated_at
+           WHERE link_entities.title IS NOT excluded.title OR link_entities.url IS NOT excluded.url OR link_entities.meta IS NOT excluded.meta`,
+        )
+        .bind(tenant, kind, id, body.title.trim(), body.url ?? null, Object.keys(meta).length ? JSON.stringify(meta) : null),
+      s.db.prepare(`DELETE FROM link_aliases WHERE tenant = ? AND kind = ? AND target = ?`).bind(tenant, kind, target),
+      ...[...al].map(([a, v], i) =>
+        s.db
+          .prepare(`INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .bind(tenant, a, kind, target, v.weight, v.mode === "auto" ? null : JSON.stringify({ mode: v.mode }), i),
+      ),
+    ],
+  };
+}
+
+/** PUT /v1/entities/{kind}/{id} — 사용처 대상 하나 */
 export async function putEntity(req: Request, a: Auth, s: D1Stores, kind: string, id: string) {
   requireScope(a, "ingest");
-  need(["place", "person", "term"].includes(kind), "kind 는 place|person|term");
-  const body = await readJson<{ title: string; url?: string; meta?: unknown; aliases?: string[] }>(req);
-  need(typeof body.title === "string" && body.title.trim(), "title 이 필요합니다");
-  const aliases = [...new Set([body.title, ...(body.aliases ?? [])].map((x) => String(x).trim()).filter(Boolean))];
+  const body = await readJson<EntityIn>(req);
+  const r = entityStatements(s, a.tenant, kind, id, body);
+  await s.db.batch(r.stmts);
+  return { target: r.target, aliases: r.aliases };
+}
+
+/** DELETE /v1/entities/{kind}/{id} — 그 대상으로 간 엔진 연결은 다음 실행(사전 지문 바뀜)에서 사라진다 */
+export async function deleteEntity(a: Auth, s: D1Stores, kind: string, id: string) {
+  requireScope(a, "ingest");
   const target = `${a.tenant}:${kind}/${id}`;
-  const stmts = [
-    s.db
-      .prepare(
-        `INSERT INTO link_entities (tenant, kind, id, title, url, meta, updated_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
-         ON CONFLICT (tenant, kind, id) DO UPDATE SET title = excluded.title, url = excluded.url, meta = excluded.meta, updated_at = excluded.updated_at`,
-      )
-      .bind(a.tenant, kind, id, body.title, body.url ?? null, body.meta == null ? null : JSON.stringify(body.meta)),
+  const r = await s.db.batch([
+    s.db.prepare(`DELETE FROM link_entities WHERE tenant = ? AND kind = ? AND id = ?`).bind(a.tenant, kind, id),
     s.db.prepare(`DELETE FROM link_aliases WHERE tenant = ? AND kind = ? AND target = ?`).bind(a.tenant, kind, target),
-    ...aliases.map((al) => s.db.prepare(`INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight) VALUES (?, ?, ?, ?, 1)`).bind(a.tenant, al, kind, target)),
-  ];
-  await s.db.batch(stmts);
-  return { target, aliases };
+  ]);
+  return { target, deleted: (r[0].meta.changes ?? 0) > 0 };
+}
+
+/**
+ * PUT /v1/entities — 사용처 대상 전부를 한 번에(목록에 없는 이 사용처 대상은 지운다). jsbeob 은 밤마다·대상 저장 때 이것 하나로 보낸다.
+ * 바뀐 것이 없으면 대상 행은 그대로(updated_at 안 바뀜).
+ */
+export async function putEntities(req: Request, a: Auth, s: D1Stores) {
+  requireScope(a, "ingest");
+  const body = await readJson<{ entities: EntityIn[] }>(req, 4_000_000);
+  need(Array.isArray(body.entities) && body.entities.length <= MAX_ENTITIES, `entities 는 ${MAX_ENTITIES}개까지의 배열`);
+  const stmts = [];
+  const keep: string[] = [];
+  for (const [i, e] of body.entities.entries()) {
+    need(e && typeof e.kind === "string" && typeof e.id === "string", `entities[${i}] 에 kind·id 가 필요합니다`);
+    const r = entityStatements(s, a.tenant, e.kind!, e.id!, e);
+    keep.push(`${e.kind}/${e.id}`);
+    stmts.push(...r.stmts);
+  }
+  const ks = JSON.stringify(keep);
+  stmts.push(
+    s.db.prepare(`DELETE FROM link_aliases WHERE tenant = ? AND kind <> 'work' AND substr(target, length(?) + 2) NOT IN (SELECT value FROM json_each(?))`).bind(a.tenant, a.tenant, ks),
+    s.db.prepare(`DELETE FROM link_entities WHERE tenant = ? AND (kind || '/' || id) NOT IN (SELECT value FROM json_each(?))`).bind(a.tenant, ks),
+  );
+  await batchAll(s.db, stmts, 100);
+  return { entities: keep.length };
 }
 
 interface EditorLinkIn {
@@ -179,6 +261,8 @@ interface EditorLinkIn {
   field?: "text" | "source" | "quote" | "note" | "list";
   surface: string;
   occurrence?: number;
+  start?: number;
+  end?: number;
   tgt_type: "locus" | "chapter" | "entity" | "page";
   tgt_id: string;
   tgt_chapter?: string | null;
@@ -194,9 +278,25 @@ export async function putEditorLinks(req: Request, a: Auth, s: D1Stores) {
   need(Array.isArray(body.links) && body.links.length <= 1000, "links 는 1000개까지의 배열");
   const src = body.src_key;
   const stmts = [s.db.prepare(`DELETE FROM links WHERE tenant = ? AND src_key = ? AND origin = 'editor'`).bind(a.tenant, src)];
+  // 위키 표시(P6): tgt_id 'wiki:<대상 이름>' 은 엔진 사전으로 푼다 — 화면 있는 대상이면 approved, 없으면 unresolved(화면에 안 나옴).
+  // 위키 대상 이름은 공용 분류의 이름이라 공용 사전에서 찾고 같은 종류 사용처 대상으로만 간다(인물 화은당 ≠ 건물 화은당)
+  const dict = body.links.some((l) => l.matcher === "wiki" && typeof l.tgt_id === "string" && l.tgt_id.startsWith("wiki:")) ? await s.entityDict() : null;
+  let resolved = 0;
   for (const [i, l] of body.links.entries()) {
     need(typeof l.block === "string" && typeof l.surface === "string" && l.surface, `links[${i}] 에 block·surface 가 필요합니다`);
     need(["locus", "chapter", "entity", "page"].includes(l.tgt_type) && typeof l.tgt_id === "string", `links[${i}].tgt_type·tgt_id`);
+    let status = "approved";
+    let tgtId = l.tgt_id;
+    let evidence: string | null = null;
+    if (dict && l.matcher === "wiki" && l.tgt_id.startsWith("wiki:")) {
+      need(l.tgt_type === "entity", `links[${i}]: 위키 표시는 tgt_type 'entity'`);
+      const name = l.tgt_id.slice(5);
+      const k = dict.resolveWiki(name, l.surface);
+      tgtId = k ?? l.tgt_id;
+      status = k && dict.hasPage(k) ? "approved" : "unresolved";
+      if (status === "approved") resolved++;
+      evidence = JSON.stringify({ wiki: name, engine: ENGINE_VERSION });
+    }
     const matcher = l.matcher ?? "cite";
     need(["cite", "wiki", "place", "person", "term"].includes(matcher), `links[${i}].matcher`);
     const field = l.field ?? "text";
@@ -208,15 +308,19 @@ export async function putEditorLinks(req: Request, a: Auth, s: D1Stores) {
     stmts.push(
       s.db
         .prepare(
-          `INSERT INTO links (tenant, id, matcher, src_key, src_block, src_field, surface, occurrence, tgt_type, tgt_id, tgt_chapter, tgt_anchor, tgt_anchor_end,
-                              score, origin, status, mention_key, fingerprint, engine_ver)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'editor', 'approved', ?, ?, 'editor')
-           ON CONFLICT (tenant, mention_key, tgt_type, tgt_id) DO UPDATE SET origin = 'editor', status = 'approved', tgt_chapter = excluded.tgt_chapter,
-             tgt_anchor = excluded.tgt_anchor, tgt_anchor_end = excluded.tgt_anchor_end, updated_at = datetime('now')`,
+          `INSERT INTO links (tenant, id, matcher, src_key, src_block, src_field, surface, occurrence, start_at, end_at, tgt_type, tgt_id, tgt_chapter, tgt_anchor, tgt_anchor_end,
+                              score, evidence, origin, status, mention_key, fingerprint, engine_ver)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'editor', ?, ?, ?, 'editor')
+           ON CONFLICT (tenant, mention_key, tgt_type, tgt_id) DO UPDATE SET origin = 'editor', status = excluded.status, tgt_chapter = excluded.tgt_chapter,
+             tgt_anchor = excluded.tgt_anchor, tgt_anchor_end = excluded.tgt_anchor_end, evidence = excluded.evidence, start_at = excluded.start_at, end_at = excluded.end_at,
+             updated_at = datetime('now')`,
         )
-        .bind(a.tenant, newId(), matcher, src, l.block, field, l.surface, m.occurrence, l.tgt_type, l.tgt_id, l.tgt_chapter ?? null, l.tgt_anchor ?? "", l.tgt_anchor_end ?? "", mk, fp),
+        .bind(
+          a.tenant, newId(), matcher, src, l.block, field, l.surface, m.occurrence, Number.isInteger(l.start) ? l.start : null, Number.isInteger(l.end) ? l.end : null,
+          l.tgt_type, tgtId, l.tgt_chapter ?? null, l.tgt_anchor ?? "", l.tgt_anchor_end ?? "", evidence, status, mk, fp,
+        ),
     );
   }
   await batchAll(s.db, stmts);
-  return { src_key: src, editor_links: body.links.length };
+  return { src_key: src, editor_links: body.links.length, ...(dict ? { wiki_resolved: resolved } : {}) };
 }

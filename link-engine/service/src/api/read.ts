@@ -33,6 +33,21 @@ async function chapterInfo(s: D1Stores, refs: string[]): Promise<Map<string, { t
   return out;
 }
 
+/** 장소·인물·용어 대상 key 들의 제목·주소·종류(이 사용처 + 공용) */
+export async function entityInfo(s: D1Stores, keys: string[]): Promise<Map<string, { tenant: string; kind: string; id: string; title: string; url: string | null }>> {
+  const out = new Map<string, { tenant: string; kind: string; id: string; title: string; url: string | null }>();
+  const uniq = [...new Set(keys.filter(Boolean))];
+  if (!uniq.length) return out;
+  const { results } = await s.db
+    .prepare(
+      `SELECT tenant, kind, id, title, url FROM link_entities WHERE tenant IN (?, ?) AND (tenant || ':' || kind || '/' || id) IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(s.tenant, SHARED, JSON.stringify(uniq))
+    .all<{ tenant: string; kind: string; id: string; title: string; url: string | null }>();
+  for (const r of results) out.set(`${r.tenant}:${r.kind}/${r.id}`, r);
+  return out;
+}
+
 interface LinkRow {
   id: string; matcher: string; src_key: string; src_block: string; src_field: string; surface: string; occurrence: number; start_at: number | null; end_at: number | null;
   tgt_type: string; tgt_id: string; tgt_chapter: string | null; tgt_anchor: string; tgt_anchor_end: string; origin: string; status: string;
@@ -49,10 +64,20 @@ export async function sourceLinks(a: Auth, s: D1Stores, key: string) {
     .bind(a.tenant, key)
     .all<LinkRow>();
   const info = await chapterInfo(s, results.map((r) => r.tgt_chapter ?? ""));
+  // 장소·인물·용어(P6): 대상 화면(사용처 대상)의 종류·id·제목·주소 — 사용처 화면이 서랍 카드로 연다
+  const ents = await entityInfo(s, results.filter((r) => r.tgt_type === "entity").map((r) => r.tgt_id));
   return {
     src_key: key,
     links: results.map((r) => {
       const ci = r.tgt_chapter ? info.get(r.tgt_chapter) : undefined;
+      const en = r.tgt_type === "entity" ? ents.get(r.tgt_id) : undefined;
+      if (en) {
+        return {
+          id: r.id, matcher: r.matcher, block: r.src_block, field: r.src_field, surface: r.surface, occurrence: r.occurrence, start: r.start_at, end: r.end_at,
+          target: { type: r.tgt_type, id: r.tgt_id, chapter: null, title: en.title, url: en.url, anchor: "", anchor_end: "", entity: { tenant: en.tenant, kind: en.kind, id: en.id } },
+          origin: r.origin,
+        };
+      }
       return {
         id: r.id,
         matcher: r.matcher,
@@ -101,8 +126,13 @@ export async function targetBacklinks(a: Auth, s: D1Stores, type: string, id: st
   requireScope(a, "read");
   need(["locus", "chapter", "entity", "page"].includes(type), "type 은 locus|chapter|entity|page");
   const priv = url.searchParams.get("private") === "1";
-  const where = type === "chapter" ? `(l.tgt_chapter = ? OR (l.tgt_type = 'chapter' AND l.tgt_id = ?))` : `l.tgt_type = ? AND l.tgt_id = ?`;
-  const binds = type === "chapter" ? [id, id] : [type, id];
+  // 장소·인물·용어 언급(P6): 사용처 대상 id 가 그 화면의 키('place:<id>', 'article:<id>')인 것 — 대상 화면의 역링크에 함께
+  const pageKey = type === "chapter" ? `article:${id}` : type === "page" ? id : null;
+  const ent = pageKey ? ["place", "person", "term"].map((k) => `${a.tenant}:${k}/${pageKey}`) : [];
+  const entCond = ent.length ? ` OR (l.tgt_type = 'entity' AND l.tgt_id IN (?, ?, ?))` : "";
+  const where =
+    type === "chapter" ? `(l.tgt_chapter = ? OR (l.tgt_type = 'chapter' AND l.tgt_id = ?)${entCond})` : `((l.tgt_type = ? AND l.tgt_id = ?)${entCond})`;
+  const binds = type === "chapter" ? [id, id, ...ent] : [type, id, ...ent];
   const { results } = await s.db
     .prepare(
       `SELECT ${backlinkCols} FROM links l LEFT JOIN link_sources s ON s.tenant = l.tenant AND s.src_key = l.src_key

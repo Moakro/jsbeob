@@ -179,10 +179,13 @@ async function fullPush() {
 }
 
 function wiki() {
-  const links = d1(`SELECT surface, tgt_id FROM links WHERE tenant='jsbeob' AND matcher='wiki' AND src_key=${q(`article:${T.article}`)}`, { engine: true });
-  const hw = links.filter((l) => l.surface.includes("화은당"));
-  ok(hw.length === 0, `위키 '화은당선사님'(인물)이 건물 '화은당'으로 이어지지 않음 ${JSON.stringify(hw)}`);
-  ok(links.some((l) => l.surface === "P4시험장소" && l.tgt_id === `place:${T.place}`), `장소 대상 'P4시험장소' 는 장소로 이어짐 ${JSON.stringify(links)}`);
+  // P6: 위키 표시는 엔진 사전으로 푼다 — 대상 key '<사용처>:<종류>/<사용처 id>', 화면 없는 대상은 unresolved
+  const links = d1(`SELECT surface, tgt_id, status FROM links WHERE tenant='jsbeob' AND matcher='wiki' AND src_key=${q(`article:${T.article}`)}`, { engine: true });
+  const buildings = d1("SELECT id FROM places WHERE name='화은당'").map((r) => `jsbeob:place/place:${r.id}`);
+  const hw = links.filter((l) => l.surface.includes("화은당") || l.surface === "강순임");
+  ok(hw.length === 2 && hw.every((l) => !buildings.includes(l.tgt_id)), `위키 '화은당선사님'·'강순임'(인물)이 건물 '화은당'으로 이어지지 않음 ${JSON.stringify(hw)}`);
+  ok(hw.every((l) => l.tgt_id.includes(":person/")), `인물 표시는 인물 대상(소개 글 또는 공용 인물)으로 ${JSON.stringify(hw)}`);
+  ok(links.some((l) => l.surface === "P4시험장소" && l.tgt_id === `jsbeob:place/place:${T.place}` && l.status === "approved"), `장소 대상 'P4시험장소' 는 장소로 이어짐 ${JSON.stringify(links)}`);
 }
 
 async function hook() {

@@ -16,8 +16,8 @@ import { judgeConfig } from "./api/read.ts";
 import type { TenantConfig } from "./auth.ts";
 import type { D1Database, Env } from "./d1.ts";
 import { notifyChanged, type NotifyResult } from "./notify.ts";
-import { addStats, emptyStats, processSource, type ProcessOutcome, type RunStats } from "./process.ts";
-import { D1RunLog, D1Stores } from "./store/d1.ts";
+import { addStats, emptyStats, MAX_FAILS, processSource, recordFailure, stateVersion, type ProcessOutcome, type RunStats } from "./process.ts";
+import { D1RunLog, D1Stores, type SharedEntityRows } from "./store/d1.ts";
 import { UsageMeter } from "./usage.ts";
 
 /** 5.4 자체 예산 — Cloudflare 한도(cron CPU 30초, D1 호출당 쿼리 1,000)보다 훨씬 낮게 */
@@ -27,6 +27,8 @@ export const LOCK_MINUTES = 10;
 /** 요금제별 밤 예산(출처 자료 수, 한 밤 = 지난 12시간의 cron 실행). 지금은 기본값 — 임대 요금제는 P12 */
 export const PLAN_NIGHT_SOURCES: Record<string, number> = { internal: 2000 };
 export const DEFAULT_NIGHT_SOURCES = 300;
+/** 한 번에 미리 읽고(조각·기존 연결) 한 batch 로 쓰는 출처 수 — D1 왕복을 출처 하나당 4번에서 약 0.25번으로(P6 성능) */
+export const CHUNK = 8;
 
 export type Budget = typeof DEFAULT_BUDGET;
 
@@ -52,6 +54,7 @@ interface Lane {
   t: TenantRow;
   s: D1Stores;
   cfg: ReturnType<typeof judgeConfig>;
+  firstMentionOnly: boolean;
   queue: { key: string; reason: string; queuedAt: string }[];
   /** 이번 밤에 더 처리할 수 있는 출처 수 */
   allowance: number;
@@ -63,6 +66,8 @@ interface Lane {
   created: number;
   changed: string[];
   failed: string[];
+  /** 아직 쓰지 않은 처리 결과(한 batch 로 쓴다) */
+  pending: ProcessOutcome[];
 }
 
 export interface NightResult {
@@ -70,6 +75,8 @@ export interface NightResult {
   idle?: boolean;
   stopped?: "cpu" | "queries" | "sources" | "error" | null;
   sources: number;
+  /** 사전·엔진 버전이 바뀌어 다시 보려고 대기열에 넣은 출처 수(5.2-4) */
+  swept?: number;
   queries: number;
   ms: number;
   tenants: { tenant: string; run_id: number | null; order: number; stats: RunStats; changed: number; notify?: NotifyResult }[];
@@ -93,6 +100,40 @@ async function releaseLock(db: D1Database, token: number): Promise<void> {
   await db.prepare(`DELETE FROM link_lock WHERE name = 'cron' AND run_id = ?`).bind(token).run();
 }
 
+/**
+ * 처리 결과 쓰기: 여러 출처의 문장을 한 batch(트랜잭션)로. 그 batch 가 실패하면 출처마다 따로 다시 써서
+ * 실패한 출처만 실패 수를 올린다(자료 단위 batch — 반쯤 쓰인 출처가 없다, 5.5).
+ */
+async function flush(l: Lane): Promise<void> {
+  const done = l.pending.splice(0);
+  const ok = done.filter((o) => o.stmts?.length);
+  const all = ok.flatMap((o) => o.stmts!);
+  let written = false;
+  if (all.length && all.length <= 200) {
+    try {
+      await l.s.db.batch(all);
+      written = true;
+    } catch (e) {
+      console.error(`link-engine ${l.t.tenant} 묶어 쓰기 실패 → 출처마다 다시: ${String(e).slice(0, 200)}`);
+    }
+  }
+  for (const o of done) {
+    if (o.stmts?.length && !written) {
+      try {
+        await l.s.db.batch(o.stmts);
+      } catch (e) {
+        const f = await recordFailure(l.s, o.key, String(e).slice(0, 500), false, o.chars);
+        Object.assign(o, { error: f.error, failCount: f.failCount, dropped: f.dropped, result: undefined, plan: undefined, counted: undefined, visibleChanged: false });
+      }
+    }
+    addStats(l.stats, o);
+    l.meter.add("chars_scanned", o.chars);
+    if (o.plan) l.created += o.plan.insert.length;
+    if (o.visibleChanged) l.changed.push(o.key);
+    if (o.error) l.failed.push(`${o.key}${o.dropped ? "(3회 실패 — 대기열에서 뺌)" : ` (${o.failCount}회)`}: ${o.error.slice(0, 120)}`);
+  }
+}
+
 export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; budget?: Budget } = {}): Promise<NightResult> {
   const db = env.LINK_DB;
   const budget = opts.budget ?? budgetFrom(env);
@@ -101,7 +142,7 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
   const res: NightResult = { sources: 0, queries: 0, ms: 0, tenants: [], order: [], stopped: null };
   const token = 1 + Math.floor(Math.random() * 2_000_000_000);
   const lanes: Lane[] = [];
-  const used = () => queries + lanes.reduce((n, l) => n + l.s.queries, 0);
+  const used = () => queries + [...stores.values()].reduce((n, s) => n + s.queries, 0);
 
   queries++;
   if (!(await acquireLock(db, token))) {
@@ -109,7 +150,41 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
     res.queries = queries;
     return res;
   }
+  const sharedEditions = new Map<string, EditionIndex | null>();
+  const sharedEntities: { rows: SharedEntityRows | null } = { rows: null };
+  const stores = new Map<string, D1Stores>();
+  const storeOf = (tenant: string) => {
+    let s = stores.get(tenant);
+    if (!s) stores.set(tenant, (s = new D1Stores(db, tenant, { sharedEditions, sharedEntities })));
+    return s;
+  };
   try {
+    // 사전·엔진 버전이 바뀐 출처를 조금씩 대기열에(5.2-4): 처리한 버전(엔진 버전#사전 지문)이 지금과 다른 것 — 한 번 깨어남에 출처 예산만큼
+    try {
+      queries++;
+      const { results: act } = await db
+        .prepare(`SELECT tenant FROM link_tenants t WHERE status = 'active' AND tenant <> 'shared' AND EXISTS (SELECT 1 FROM link_state s WHERE s.tenant = t.tenant)`)
+        .all<{ tenant: string }>();
+      let swept = 0;
+      for (const { tenant } of act) {
+        const st = storeOf(tenant);
+        const ver = stateVersion((await st.entityDict()).hash());
+        const r = await st
+          .q(
+            `INSERT INTO link_dirty (tenant, src_key, reason)
+               SELECT tenant, src_key, 'engine' FROM link_state WHERE tenant = ? AND engine_ver <> ? AND fail_count < ?
+                  AND src_key NOT IN (SELECT src_key FROM link_dirty WHERE tenant = ?) ORDER BY scanned_at LIMIT ?
+             ON CONFLICT (tenant, src_key) DO NOTHING`,
+            tenant, ver, MAX_FAILS, tenant, budget.sources,
+          )
+          .run();
+        swept += Number(r.meta.changes ?? 0);
+      }
+      if (swept) res.swept = swept;
+    } catch (e) {
+      console.error(`link-engine 재검사 대기열 넣기 실패: ${String(e).slice(0, 200)}`);
+    }
+
     // 대기열이 있는 사용처 + 마지막 cron 처리 시각(라운드 로빈) + 이번 밤 처리량(밤 예산)
     queries++;
     const { results: rows } = await db
@@ -129,7 +204,6 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
       return res;
     }
 
-    const sharedEditions = new Map<string, EditionIndex | null>();
     for (const t of rows) {
       const nightMax = PLAN_NIGHT_SOURCES[t.plan] ?? DEFAULT_NIGHT_SOURCES;
       const allowance = Math.max(0, nightMax - Number(t.night ?? 0));
@@ -140,11 +214,11 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
       } catch {
         /* 기본값 */
       }
-      const s = new D1Stores(db, t.tenant, { sharedEditions });
+      const s = storeOf(t.tenant);
       lanes.push({
-        t, s, cfg: judgeConfig({ config }), queue: [], allowance,
+        t, s, cfg: judgeConfig({ config }), firstMentionOnly: config.first_mention_only !== false, queue: [], allowance,
         runLog: new D1RunLog(db, t.tenant), runId: null, stats: emptyStats(), meter: new UsageMeter(0),
-        cpuMs: 0, created: 0, changed: [], failed: [],
+        cpuMs: 0, created: 0, changed: [], failed: [], pending: [],
       });
     }
     try {
@@ -175,16 +249,16 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
           queries++;
         }
         const s0 = Date.now();
+        // 이 사용처의 다음 몇 출처를 한 번에 미리 읽는다(조각·기존 연결·거절 지문 — D1 왕복 1번)
+        if (!l.pending.length) await l.s.prefetch([item.key, ...l.queue.slice(0, CHUNK - 1).map((x) => x.key)]).catch(() => {});
         // 한 출처의 오류가 깨어남 전체를 멈추지 않게(processSource 가 실패 수를 올리고, 여기서는 남은 오류만 잡는다)
-        const o = await processSource(l.s, item.key, { cfg: l.cfg, runId: l.runId, dry: false, reason: item.reason, queuedAt: item.queuedAt }).catch(
+        const o = await processSource(l.s, item.key, { cfg: l.cfg, firstMentionOnly: l.firstMentionOnly, runId: l.runId, dry: false, reason: item.reason, queuedAt: item.queuedAt, write: false }).catch(
           (e): ProcessOutcome => ({ key: item.key, error: String(e).slice(0, 500), visibleChanged: false, chars: 0 }),
         );
+        l.pending.push(o);
+        // 미리 읽은 몫을 다 처리했으면(또는 이 사용처 대기열이 끝났으면) 쓰기를 한 batch 로
+        if (l.pending.length >= CHUNK || !l.queue.length || l.allowance <= 1) await flush(l);
         l.cpuMs += Date.now() - s0;
-        addStats(l.stats, o);
-        l.meter.add("chars_scanned", o.chars);
-        if (o.plan) l.created += o.plan.insert.length;
-        if (o.visibleChanged) l.changed.push(item.key);
-        if (o.error) l.failed.push(`${item.key}${o.dropped ? "(3회 실패 — 대기열에서 뺌)" : ` (${o.failCount}회)`}: ${o.error.slice(0, 120)}`);
         l.allowance--;
         res.sources++;
         res.order.push(l.t.tenant);
@@ -192,6 +266,8 @@ export async function runNight(env: Env, opts: { trigger?: "cron" | "manual"; bu
       }
     }
 
+    // 예산에서 멈췄어도 처리한 몫은 쓴다
+    for (const l of lanes) if (l.pending.length) await flush(l);
     } catch (e) {
       // 깨어남 중 예상 못한 오류 — 아래 기록·사용량·알림은 그래도 한다
       console.error(`link-engine 실행 중단: ${String(e).slice(0, 300)}`);

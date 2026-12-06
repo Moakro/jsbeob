@@ -10,12 +10,20 @@ import type { ExistingLink, LociStore } from "./ports.ts";
 import { resolveCitation, sameTarget } from "./resolvers/scripture.ts";
 import type { Candidate, EditorCheck, EditorRef, LinkDraft, Mention, MentionResult, SourceDoc, SourceResult, Verdict } from "./types.ts";
 import { findWork } from "./works.ts";
+import { parseEntityKey, type EntityDict } from "./entities.ts";
+import { findEntityMentions, judgeEntities, type EntityMention, type EntityVerdict, type Spans } from "./matchers/entity.ts";
 
 export interface RunDeps {
   loci: LociStore;
   config?: JudgeConfig;
   /** 거절 지문 — 이 지문의 후보는 만들지 않는다 */
   rejected?: Set<string>;
+  /** 장소·인물·용어 사전(P6). 없으면 경전 인용만 */
+  entities?: EntityDict | null;
+  /** 사용처 설정 first_mention_only(글마다 첫 언급만, 4.7) — 기본 켬 */
+  firstMentionOnly?: boolean;
+  /** 이 출처의 기존 연결(편집진 표시 자리·이미 이어진 대상·위키 다시 풀기) */
+  existing?: ExistingLink[];
 }
 
 function keyText(m: Mention): string {
@@ -71,6 +79,110 @@ function unresolvedTarget(m: Mention, v: Verdict): string {
   const r = m.ref;
   const loc = r.special ?? [r.pyeon, r.jang, r.jeol].filter((x) => x != null).join(".") + (r.jeolEnd ? `-${r.jeolEnd}` : "");
   return `${v.evidence.parsed.work ?? "?"}@?:${loc}`;
+}
+
+// ── 장소·인물·용어(P6) ────────────────────────────────────
+
+/** 장소·인물·용어 언급 키 — 후보가 여러 종류여도 한 언급(대기 묶음·거절)이 같게 'entity' 로 */
+export function entityMentionKey(srcKey: string, m: Pick<EntityMention, "block" | "field" | "surface" | "occurrence">): string {
+  return hash64(["entity", srcKey, m.block, m.field, m.surface, m.occurrence].join("|"));
+}
+
+/** 거절 기억(글 단위): 같은 글·같은 글자·같은 대상 — 첫 언급만 잇으므로 블록·순번을 빼서 다른 자리의 같은 이름도 다시 안 나온다 */
+export function entityFingerprint(srcKey: string, surface: string, target: string): string {
+  return hash64(["entity", srcKey, surface.replace(/\s+/g, ""), target].join("|"));
+}
+
+/** 블록 글자에서 surface 의 자리(start 가 맞으면 그것, 아니면 occurrence 번째) */
+function locateSpan(text: string, surface: string, occurrence: number, start: number | null | undefined): number {
+  if (start != null && start >= 0 && text.slice(start, start + surface.length) === surface) return start;
+  let at = -1;
+  for (let n = 0; n < Math.max(1, occurrence); n++) {
+    at = text.indexOf(surface, at + 1);
+    if (at < 0) return -1;
+  }
+  return at;
+}
+
+function entityDraft(srcKey: string, v: EntityVerdict, target: string): LinkDraft {
+  const m = v.mention;
+  const kind = (parseEntityKey(target)?.kind ?? "term") as LinkDraft["matcher"];
+  return {
+    matcher: kind === "place" || kind === "person" || kind === "term" ? kind : "term",
+    srcKey,
+    srcBlock: m.block,
+    srcField: "text",
+    surface: m.surface,
+    occurrence: m.occurrence,
+    startAt: m.start,
+    endAt: m.end,
+    tgtType: "entity",
+    tgtId: target,
+    tgtChapter: null,
+    tgtAnchor: "",
+    tgtAnchorEnd: "",
+    score: v.status === "auto" ? 1 : v.status === "pending" ? 0.5 : null,
+    evidence: {
+      matcher: "entity",
+      alias: m.surface,
+      mode: m.targets.find((t) => t.key === target)?.mode ?? "auto",
+      targets: m.targets.map((t) => t.key),
+      ...(v.reason ? { reason: v.reason } : {}),
+      engine: ENGINE_VERSION,
+    },
+    ambiguity: v.ambiguity,
+    origin: "engine",
+    status: v.status,
+    mentionKey: entityMentionKey(srcKey, m),
+    fingerprint: entityFingerprint(srcKey, m.surface, target),
+    engineVer: ENGINE_VERSION,
+  };
+}
+
+/**
+ * 장소·인물·용어 찾기 + 판정(4.7). 편집진 표시 자리(위키 표시 등)는 건드리지 않고, 이미 이 글에 이어진 대상(편집진·사람 승인)은
+ * 첫 언급으로 친다. 편집진 위키 연결은 지금 사전으로 다시 풀어(editorUpdates) 대상이 바뀌었으면 고친다.
+ */
+export function analyzeEntities(src: SourceDoc, dict: EntityDict, o: { firstMentionOnly: boolean; rejected?: Set<string>; existing?: ExistingLink[] }) {
+  const existing = o.existing ?? [];
+  const spans: Spans = new Map();
+  const covered = new Set<string>();
+  const editorUpdates: SourceResult["editorUpdates"] = [];
+  const textOf = new Map<string, string>();
+  for (const f of src.fragments) if (f.field === "text" && !textOf.has(f.block)) textOf.set(f.block, f.text);
+  for (const e of existing) {
+    if (e.origin === "editor" && e.block != null && e.surface && (e.field ?? "text") === "text") {
+      const t = textOf.get(e.block);
+      const at = t != null ? locateSpan(t, e.surface, e.occurrence ?? 1, e.startAt) : -1;
+      if (at >= 0) spans.set(e.block, [...(spans.get(e.block) ?? []), [at, at + e.surface.length]]);
+    }
+    let tgtId = e.tgtId;
+    let status = e.status;
+    if (e.origin === "editor" && e.matcher === "wiki" && e.wiki) {
+      // 위키 표시 다시 풀기(사전·합치기가 바뀌었을 때)
+      const k = dict.resolveWiki(e.wiki, e.surface);
+      const next = k ?? `wiki:${e.wiki}`;
+      const st = k && dict.hasPage(k) ? "approved" : "unresolved";
+      if (next !== e.tgtId || st !== e.status) editorUpdates.push({ id: e.id, tgtId: next, status: st });
+      tgtId = next;
+      status = st;
+    }
+    if (e.tgtType === "entity" && (status === "approved" || (e.origin === "editor" && status !== "unresolved"))) covered.add(tgtId);
+  }
+  const mentions = findEntityMentions(src.fragments, dict, spans);
+  const docText = src.fragments.map((f) => f.text).join("\n");
+  const verdicts = judgeEntities(mentions, dict, {
+    srcKey: src.key,
+    firstMentionOnly: o.firstMentionOnly,
+    covered,
+    docText,
+    rejected: o.rejected ? (m, t) => o.rejected!.has(entityFingerprint(src.key, m.surface, t)) : undefined,
+  });
+  // 화면 없는 대상(못 찾음)은 연결 행으로 두지 않는다 — 대상 화면이 생기면 사전 지문이 바뀌어 출처를 다시 보므로(5.2-4) 그때 잇는다.
+  // (편집진 위키 표시는 표시마다 행을 두고 unresolved 로 남긴다 — putEditorLinks)
+  const links: LinkDraft[] = [];
+  for (const v of verdicts) if (v.status !== "unresolved") for (const t of v.targets) links.push(entityDraft(src.key, v, t));
+  return { verdicts, links, editorUpdates };
 }
 
 export async function analyzeSource(src: SourceDoc, deps: RunDeps): Promise<SourceResult> {
@@ -137,7 +249,20 @@ export async function analyzeSource(src: SourceDoc, deps: RunDeps): Promise<Sour
     if (checked.has(block)) continue;
     editorChecks.push({ block, editor: ed, result: "no-citation", mention: null, verdict: null });
   }
-  return { srcKey: src.key, mentions: results, editorChecks, links };
+
+  // 장소·인물·용어(P6) — 경전 인용이 감싼 자리(인용 표기 글자)와 겹치는 이름은 인용이 이긴다
+  let entities: SourceResult["entities"] = [];
+  let editorUpdates: SourceResult["editorUpdates"] = [];
+  if (deps.entities) {
+    const cited = new Map<string, [number, number][]>();
+    for (const r of results) if (r.mention.field === "text" || r.mention.field === "note" || r.mention.field === "list") cited.set(r.mention.block, [...(cited.get(r.mention.block) ?? []), [r.mention.start, r.mention.end]]);
+    const er = analyzeEntities(src, deps.entities, { firstMentionOnly: deps.firstMentionOnly ?? true, rejected: deps.rejected, existing: deps.existing });
+    const keep = er.links.filter((d) => !(cited.get(d.srcBlock) ?? []).some(([a, b]) => d.startAt < b && a < d.endAt));
+    links.push(...keep);
+    entities = er.verdicts.map((v) => ({ surface: v.mention.surface, block: v.mention.block, status: v.status, ambiguity: v.ambiguity, targets: v.targets }));
+    editorUpdates = er.editorUpdates;
+  }
+  return { srcKey: src.key, mentions: results, entities, editorChecks, links, editorUpdates };
 }
 
 export interface WritePlan {

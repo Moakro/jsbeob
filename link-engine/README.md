@@ -61,10 +61,11 @@ curl -H "Authorization: Bearer <키>" http://localhost:8890/v1/whoami
 | `PUT /v1/sources/{key}` | ingest | `{title, url, visibility, updated_at, fragments:[{block, field, text, editor?}]}` — 글자 해시가 같으면 무시, 다르면 대기열 |
 | `DELETE /v1/sources/{key}` | ingest | 출처와 그 연결 삭제 |
 | `PUT /v1/works/{work}/editions/{ed}/chapters/{ref}` | ingest (+ 공용 작품이면 shared) | 서재 장 `{title, url, seq, blocks:[{id, kind, label, sents:[[anchor, text]]}]}` → 위치 색인, 이 장을 가리키는 출처를 재검사 대기열에 |
-| `PUT /v1/entities/{kind}/{id}` | ingest | 사용처 전용 장소·인물·용어 `{title, url, meta, aliases}` (P6 에서 씀) |
-| `POST /v1/links/editor` | ingest | 편집진 연결 한 출처 몫 통째로 바꾸기 `{src_key, links:[…]}` |
-| `GET /v1/sources/{key}/links` | read | 화면 그리기용(auto·approved·editor) |
-| `GET /v1/targets/{type}/{id}/backlinks` | read | 대상(장 글·장소·글)을 가리키는 출처. `?private=1` 비공개 포함 |
+| `PUT /v1/entities` | ingest | 사용처 대상 전부 `{entities:[{kind, id, title, url, meta:{same_as?, self_keys?, context?}, aliases:[글자 \| {alias, mode, weight}]}]}` — 목록에 없는 이 사용처 대상은 지움(P6) |
+| `PUT·DELETE /v1/entities/{kind}/{id}` | ingest | 사용처 대상 하나(P6) |
+| `POST /v1/links/editor` | ingest | 편집진 연결 한 출처 몫 통째로 바꾸기 `{src_key, links:[…]}`. 위키 표시 `{matcher:'wiki', tgt_type:'entity', tgt_id:'wiki:<대상 이름>', start, end}` 는 엔진 사전으로 풂(화면 있는 대상 approved, 없으면 unresolved) |
+| `GET /v1/sources/{key}/links` | read | 화면 그리기용(auto·approved·editor). 장소·인물·용어는 `target.entity = {tenant, kind, id}`(사용처 대상 id = 화면 키) |
+| `GET /v1/targets/{type}/{id}/backlinks` | read | 대상(장 글·장소·글)을 가리키는 출처 — 그 화면을 대상으로 한 장소·인물·용어 언급 포함. `?private=1` 비공개 포함 |
 | `GET /v1/loci/{locus}/backlinks` | read | 구절을 인용한 자료(범위 포함). `?shared=1` 다른 사용처가 허락한 public 연결도 |
 | `GET /v1/chapters/{work}/{ref}/annotations` | read | 장의 문장별 `cited_by`·`text_hash` (`marks` 는 P6) |
 | `POST /v1/resolve` | read | 저장 없이 글자 → 언급·후보 |
@@ -99,8 +100,10 @@ fragments.ts  블록 → 출처 조각 / 서재 장 본문 / 편집진 연결(co
 sync.ts       보내기: 저장 때(syncAfterSave, waitUntil) · 한국 01:40 cron(지난 이틀 바뀐 글) · 관리자 전체 보내기
               · 첫 전체 보내기 자동(P4): 01:32·01:40·01:48·01:56 cron 이 jsbeob D1 link_engine_push('full') 완료 전이면 120개씩 이어 보냄(실패는 다음에 다시, 01:40 48시간 다시 보내기는 늘)
 hook.ts       POST /api/link-engine/changed(P4): 엔진 서명 확인 → 출처 연결 캐시 지우기 + KV page-cache:version 올리기(PAGE_CACHE 바인딩)
-wiki-kinds.ts 위키 표시 대상 분류(P1b): 인물 대상은 장소·지도 장소로 풀지 않음('화은당' ≠ 건물 화은당), '연결 안 함' 대상은 안 풂
-render.ts     화면 감싸기(6.2): 인용 상자 출처와 같은 <a class="ref-drawer">, 범위는 data-drawer-anchor-end
+entities.ts   대상 사전 보내기(P6): 장소·장소와 안 이어진 지도 장소·인물 소개 글(이름·한자 이름·테마 안 이름·meta.aliases) → PUT /v1/entities.
+              인물 소개 글 → 공용 인물(PERSON_SAME_AS: 증산상제님=강증산, 화은당 선사님=강순임, 구암 정사님=김병철)
+render.ts     화면 감싸기(6.2): 인용 상자 출처와 같은 <a class="ref-drawer">, 범위는 data-drawer-anchor-end.
+              P6: 장소·인물·용어 연결과 위키 표시(풀린 것)도 같은 링크로 — 글 문단(markLinks)·경전 절(markVerse)
 review.ts     관리 '연결 대기' 탭 중계(P5): /api/admin/links?status= · /:id/approve · /:mention_key/reject · /count · /stats (운영자).
               엔진 실패 → 빈 목록·0. 화면 연결이 바뀌면 출처 연결 캐시 지우기 + 페이지 캐시 버전(hook.ts bumpPageCache)
 admin.ts      POST /api/admin/link-engine/push {offset, limit, since?} · GET /api/admin/link-engine/status (운영자)
@@ -109,6 +112,18 @@ admin.ts      POST /api/admin/link-engine/push {offset, limit, since?} · GET /a
 - 편집진 연결 대상: 글 `page article:<id>`(tgt_chapter = 그 글 id → 서랍 카드), 장소·게시글·지도 장소 `page <종류>:<id>`. 역링크(`/api/content/backlinks`)는 글이면 `targets/chapter/<id>`, 나머지는 `targets/page/<종류>:<id>` 를 content_refs 와 합친다(공개 여부는 jsbeob DB 로 다시 확인).
 - 1단계 사람 대조분: `service/sql/stage1-human.sql`(`scripts/stage1-human.ts` 가 만듦, 시험 `stage1-human.test.ts`) — 엔진 D1 에 human/approved 39행.
 - 로컬 키: `service/dev/local-jsbeob-key.sql`(공개된 가짜 키의 해시, `pnpm link:setup:local`). 운영 D1 에 넣지 않는다.
+
+## 장소·인물·용어(P6) — `core/entities.ts`·`core/matchers/entity.ts`
+
+- 공용 사전 = 위키 표시 220종 분류안(`core/entity-seed.ts`, `scripts/build-entity-seed.mjs` 가 만듦 → `service/migrations/0005_entities.sql`).
+  별칭 mode: auto / caution(늘 대기) / editor(위키 표시에서만 — 일반 칭호) / none. `context`: 같은 글에 지역 이름이 있어야 확실.
+- 사용처 대상이 공용 대상을 대신(meta.same_as, 없으면 같은 종류·같은 이름) → 언급은 사용처 대상(화면)으로. 종류가 다르면 안 합침(인물 화은당 ≠ 건물).
+- 찾기: 별칭 Aho-Corasick 한 번 훑기(깨어날 때 사전 하나), 한글 낱말 경계·조사 허용, 한자 이름은 한문 안에서도.
+- 판정: 대상 하나·화면 있음·3글자 이상·auto → 자동. 같은 이름 여럿 P1, 2글자 이하 P2, 동명 주의·일반어·지역 조건 P3 → 대기.
+  화면 없는 대상은 연결 행을 만들지 않음(사전이 바뀌면 다시 봄). 자기 페이지 제외, 글마다 첫 언급만(`config.first_mention_only`, jsbeob 켬).
+- 사전 지문: `link_state.engine_ver = <엔진 버전>#<사전 지문>`. 바뀌면 실행기가 깨어날 때마다 출처 예산만큼 다시 대기열에(5.2-4).
+- 시험: `test/entity.test.ts`(재현율 — `core/fixtures/wiki/t-lines.json`, `scripts/build-wiki-fixture.mjs`), `test/service-entities.test.ts`.
+- 출처당 CPU: `scripts/bench-sources.mjs --snapshot <공개 API 사본>`(사본은 `scripts/fetch-public-snapshot.mjs`).
 
 ## 경계(2.9)
 

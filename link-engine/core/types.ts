@@ -95,7 +95,8 @@ export interface Locus {
   order: number;
 }
 
-export type Ambiguity = "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "A7" | "A8";
+/** A1~A8 = 경전 인용(4.5), P1~P3 = 장소·인물·용어(4.7: 같은 이름 여럿 / 2글자 이하 / 동명 주의·일반어·지역 조건) */
+export type Ambiguity = "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "A7" | "A8" | "P1" | "P2" | "P3";
 export type LinkStatus = "auto" | "pending" | "unresolved";
 
 export interface Candidate {
@@ -146,9 +147,23 @@ export interface EditorCheck {
   verdict: Verdict | null;
 }
 
+/** 장소·인물·용어 연결 근거(4.7) */
+export interface EntityEvidence {
+  matcher: "entity";
+  /** 찾은 별칭(글자 그대로) */
+  alias: string;
+  mode: "auto" | "caution";
+  /** 이 언급의 후보 대상 전부(합친 뒤) */
+  targets: string[];
+  reason?: string;
+  engine: string;
+}
+
+export type LinkMatcher = "cite" | "place" | "person" | "term";
+
 /** 엔진이 만든 연결 한 줄(3.2 links 의 엔진 몫, id·tenant·시각은 store 가 붙인다) */
 export interface LinkDraft {
-  matcher: "cite";
+  matcher: LinkMatcher;
   srcKey: string;
   srcBlock: string;
   srcField: SrcField;
@@ -156,13 +171,13 @@ export interface LinkDraft {
   occurrence: number;
   startAt: number;
   endAt: number;
-  tgtType: "locus" | "chapter";
+  tgtType: "locus" | "chapter" | "entity";
   tgtId: string;
   tgtChapter: string | null;
   tgtAnchor: string;
   tgtAnchorEnd: string;
   score: number | null;
-  evidence: Evidence;
+  evidence: Evidence | EntityEvidence;
   ambiguity: Ambiguity | null;
   origin: "engine";
   status: LinkStatus;
@@ -182,6 +197,10 @@ export interface MentionResult {
 export interface SourceResult {
   srcKey: string;
   mentions: MentionResult[];
+  /** 장소·인물·용어 언급 판정(첫 언급만 고른 뒤) */
+  entities: { surface: string; block: string; status: LinkStatus; ambiguity: Ambiguity | null; targets: string[] }[];
   editorChecks: EditorCheck[];
   links: LinkDraft[];
+  /** 편집진 위키 표시 연결 다시 풀기(사전이 바뀌어 대상·상태가 달라진 것) */
+  editorUpdates: { id: string; tgtId: string; status: "approved" | "unresolved" }[];
 }

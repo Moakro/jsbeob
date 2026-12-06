@@ -4,7 +4,7 @@
 import { BOARD_LABEL, PRIVATE_BOARDS_SQL } from "./boards";
 import { periodText } from "../src/data/date-text";
 import { iconPath } from "../src/lib/map-categories";
-import { blockedRanges, markLinks, restoreMarks, unmarked } from "./link/render";
+import { blockedRanges, markLinks, markVerse, restoreMarks, unmarked } from "./link/render";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -415,6 +415,20 @@ export async function loadArticleRefs(db, ctx, art) {
     });
   }
 }
+/** 엔진 연결이 여는 화면의 제목·주소·공개 여부 → ctx.refs(link/render.ts attachEngineLinks) — 장 글·소개 글·장소·지도 장소 */
+export async function loadRefsOfKind(db, ctx, kind, ids) {
+  if (!ids.length) return;
+  if (kind === "article") return loadArticleRefs(db, ctx, ids);
+  if (kind === "place") {
+    const rs = await db.prepare(`SELECT id, kind, slug, name, status FROM places WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+    for (const r of rs.results ?? []) ctx.refs.set(`place:${r.id}`, { title: r.name, href: refHref("place", r), kindLabel: PLACE_LABEL[r.kind] ?? "장소", visible: r.status === "published" });
+    return;
+  }
+  if (kind === "point") {
+    const rs = await db.prepare(`SELECT id, name, status FROM map_points WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+    for (const r of rs.results ?? []) ctx.refs.set(`point:${r.id}`, { title: r.name, href: `/map/?point=${encodeURIComponent(r.id)}`, kindLabel: "장소", visible: r.status === "published" });
+  }
+}
 export async function loadRenderCtx(db, blocks, urlFor) {
   const ctx = { media: new Map(), keys: new Map(), refs: new Map(), imgrefs: new Map(), points: new Map(), tags: new Map() };
   const extra = [];
@@ -593,10 +607,15 @@ export function renderBlocks(blocks, ctx) {
     if (b.type === "verse") {
       const label = b.label ? `<h3 class="vlabel">${esc(b.label)}</h3>` : "";
       // 풀이(h)가 있는 문장은 원문(.vs-o)과 풀이(.vs-h) 두 층 — 위치 id 는 둘을 감싼 .vs 에 (2026-12-03)
-      const ps = (b.lines ?? []).map((l) => {
+      // 엔진 연결(장소·인물·용어·위키 표시, link/render.ts markVerse) — 연결이 없으면 지금처럼
+      const vlinks = ctx.links?.get(b.id);
+      const marked = vlinks?.length ? markVerse(b.lines, vlinks, ctx) : null;
+      const ps = (b.lines ?? []).map((l, i) => {
         const idA = l.a ? ` id="${esc(l.a)}"` : "";
-        if (l.h) return `<div class="vs has-h"${idA}><p class="vs-o">${wikiText(l.t ?? "")}</p><p class="vs-h">${wikiText(l.h)}</p></div>`;
-        return `<p class="vs"${idA}>${wikiText(l.t ?? "")}</p>`;
+        const mk = marked?.[i];
+        const tHtml = mk?.tags.length ? restoreMarks(wikiText(mk.t), mk.tags) : wikiText(l.t ?? "");
+        if (l.h) return `<div class="vs has-h"${idA}><p class="vs-o">${tHtml}</p><p class="vs-h">${wikiText(l.h)}</p></div>`;
+        return `<p class="vs"${idA}>${tHtml}</p>`;
       }).join("");
       return `<section class="blk blk-verse"${idAttr}>${label}${ps}</section>`;
     }

@@ -2,6 +2,7 @@
 // P2 엔진 서비스가 엔진 D1 로 구현한다(모든 질의는 인증에서 정해진 tenant 로만 묶임, 2.5).
 // P1 에는 시험·dry-run 용 메모리 구현(stores/memory.ts)만 있다.
 
+import type { EntityDict } from "./entities.ts";
 import type { EditionIndex } from "./loci.ts";
 import type { Ambiguity, LinkStatus, SourceDoc } from "./types.ts";
 import type { WorkDict } from "./works.ts";
@@ -19,9 +20,9 @@ export interface LociStore {
   edition(work: string, edition: string): Promise<EditionIndex | null>;
 }
 
-/** 장소·인물·용어 사전(2단계, P6) */
+/** 장소·인물·용어 사전(P6) — 공용 + 이 사용처, 합친 뒤. 깨어날 때 한 번 만든다 */
 export interface EntityStore {
-  lookup(alias: string): Promise<{ id: string; kind: string; title: string }[]>;
+  entityDict(): Promise<EntityDict>;
 }
 
 /** 연결 표 한 줄 중 판정·바뀐 점 계산에 필요한 칸(3.2) */
@@ -37,6 +38,15 @@ export interface ExistingLink {
   score?: number | null;
   tgtAnchor?: string;
   tgtAnchorEnd?: string;
+  /** 편집진 표시 자리·위키 다시 풀기용(P6) */
+  matcher?: string;
+  block?: string;
+  field?: string;
+  surface?: string;
+  occurrence?: number;
+  startAt?: number | null;
+  /** 위키 표시 대상 이름(편집진 wiki 연결의 evidence.wiki) */
+  wiki?: string | null;
 }
 
 export interface LinkStore {

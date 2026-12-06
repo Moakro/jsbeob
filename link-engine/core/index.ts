@@ -10,6 +10,10 @@ export { EditionIndex, indexChapter, chapterNumber, verseNumber, locusId, type C
 export { CitationMatcher, CITATION_MATCHER } from "./matchers/citation.ts";
 export { resolveCitation, type Resolution } from "./resolvers/scripture.ts";
 export { judge } from "./judge.ts";
-export { analyzeSource, planWrites, mentionKey, fingerprint, agreesWithEditor, type RunDeps, type WritePlan } from "./runner.ts";
+export { analyzeSource, analyzeEntities, planWrites, mentionKey, fingerprint, entityMentionKey, entityFingerprint, agreesWithEditor, type RunDeps, type WritePlan } from "./runner.ts";
+export { EntityDict, seedEntities, entityKey, parseEntityKey, cleanWikiName, type EntitySeed, type EntityDef, type EntityAliasDef, type EntityKind, type AliasMode } from "./entities.ts";
+export { SHARED_ENTITIES } from "./entity-seed.ts";
+export { AhoCorasick } from "./aho.ts";
+export { findEntityMentions, judgeEntities, ENTITY_MATCHER, type EntityMention, type EntityVerdict } from "./matchers/entity.ts";
 export type { SourceStore, LociStore, EntityStore, LinkStore, ExistingLink, RunLog, Budget } from "./ports.ts";
 export { MemoryLociStore, type LibraryBook } from "./stores/memory.ts";
