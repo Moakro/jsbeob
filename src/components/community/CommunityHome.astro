@@ -5,7 +5,7 @@ import OrialterFeed from "../board/OrialterFeed.svelte";
 import OrialterSearch from "../board/OrialterSearch.svelte";
 import OrialterMembers from "../board/OrialterMembers.svelte";
 import NewsPanel from "../board/NewsPanel.svelte";
-import AlbumGrid from "../board/AlbumGrid.svelte";
+import AlbumRows from "../board/AlbumRows.svelte";
 import CommunityModals from "../board/CommunityModals.svelte";
 import NewsModal from "../board/NewsModal.svelte";
 import NewsBoxList from "../board/NewsBoxList.svelte";
@@ -82,16 +82,16 @@ const startTab = newsOpenId ? "news" : "feed";
       {photos.length ? (
         <ul class="grid">
           {" "}
-          {photos.map((ph) => (
+          {photos.map((f) => (
             <li>
               {" "}
               <button
                 type="button"
                 aria-label="사진 크게 보기"
-                data-view-photo={JSON.stringify({ post: ph.post, index: ph.index })}
+                data-view-photo={JSON.stringify({ title: f.title, date: f.date, images: f.images })}
               >
                 {" "}
-                <img src={ph.url} alt="" loading="lazy" />{" "}
+                <img src={f.images[0].url} alt="" loading="lazy" />{" "}
               </button>{" "}
             </li>
           ))}{" "}
@@ -122,7 +122,7 @@ const startTab = newsOpenId ? "news" : "feed";
       aria-labelledby="cm-tab-album"
       data-panel="album"
     >
-      <AlbumGrid client:media="(max-width: 860px)" />
+      <AlbumRows client:media="(max-width: 860px)" />
     </div>
     <div
       class="cm-panel m-only"
@@ -203,7 +203,7 @@ const startTab = newsOpenId ? "news" : "feed";
       ((o =
         h.matches &&
         e.touches.length === 1 &&
-        !t.closest("input, textarea, select, .mf-back, .picks, .menu-list, .masthead, .nav-mobile, .sd")),
+        !t.closest("input, textarea, select, .mf-back, .picks, .menu-list, .masthead, .nav-mobile, .sd, .ar-track")),
         o && ((w = m = e.touches[0].clientX), (b = p = e.touches[0].clientY), (y = Date.now())));
     },
     { passive: !0 },
@@ -248,7 +248,7 @@ const startTab = newsOpenId ? "news" : "feed";
   document
     .querySelectorAll("[data-section-open]")
     .forEach((e) => e.addEventListener("click", () => f(e.dataset.sectionOpen)));
-  // 최근 사진 — 누르면 그 사진 원본을 사진 크게 보기(ImageViewer 앨범 모드)로, 같은 글 사진만 ‹ › (2026-12-06 오너)
+  // 최근 사진 — 한 칸 = 피드 하나(대표 사진). 누르면 그 피드 사진을 1장부터 사진 크게 보기(ImageViewer 앨범 모드)로 (2026-12-06 오너)
   document.querySelectorAll<HTMLElement>("[data-view-photo]").forEach((e) =>
     e.addEventListener("click", () => {
       try {
@@ -377,9 +377,10 @@ const startTab = newsOpenId ? "news" : "feed";
       background: var(--color-surface);
       border-bottom: 1px solid var(--color-rule);
     }
-    /* 앨범 격자는 화면 폭 끝까지(좌우 여백 없이, 사진 사이 1px — 2026-12-06 오너) */
+    /* 앨범 가로 줄은 화면 폭 끝까지(좌우 여백 없이, 사진 사이 1px), 피드 제목 줄만 페이지 여백 — 2026-12-06 오너 */
     #cm-panel-album {
       padding-inline: 0;
+      --ar-pad: var(--gutter);
     }
     .slide-l > :not([hidden]) {
       animation: cm-in-l 0.2s ease-out;
