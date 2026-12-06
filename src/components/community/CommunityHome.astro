@@ -1,7 +1,6 @@
 ---
 // import 순서는 배포본 서버 번들의 모듈 실행 순서를 따랐다 — Astro 가 이 순서로 페이지 CSS <link> 순서를 정한다.
 import Base from "../../layouts/Base.astro";
-import { postHref } from "../../lib/api";
 import OrialterFeed from "../board/OrialterFeed.svelte";
 import OrialterSearch from "../board/OrialterSearch.svelte";
 import OrialterMembers from "../board/OrialterMembers.svelte";
@@ -86,10 +85,14 @@ const startTab = newsOpenId ? "news" : "feed";
           {photos.map((ph) => (
             <li>
               {" "}
-              <a href={postHref("orialter", ph.id)} data-open-post={ph.id}>
+              <button
+                type="button"
+                aria-label="사진 크게 보기"
+                data-view-photo={JSON.stringify({ post: ph.post, index: ph.index })}
+              >
                 {" "}
                 <img src={ph.url} alt="" loading="lazy" />{" "}
-              </a>{" "}
+              </button>{" "}
             </li>
           ))}{" "}
         </ul>
@@ -138,6 +141,7 @@ const startTab = newsOpenId ? "news" : "feed";
   // 복원: 배포본 번들(압축)에서 되살린 스크립트 — 변수 이름은 압축 결과 그대로다.
   import { ORIALTER_FILTER_EVENT as g } from "../../lib/api";
   import { newsBox } from "../../lib/news-box.svelte";
+  import { openAlbumPhoto } from "../../lib/image-view";
   globalThis.process ??= {};
   globalThis.process.env ??= {};
   const a = document.querySelector(".cm-split"),
@@ -244,17 +248,12 @@ const startTab = newsOpenId ? "news" : "feed";
   document
     .querySelectorAll("[data-section-open]")
     .forEach((e) => e.addEventListener("click", () => f(e.dataset.sectionOpen)));
-  document.querySelectorAll("[data-open-post]").forEach((e) =>
-    e.addEventListener("click", (t) => {
-      t.metaKey ||
-        t.ctrlKey ||
-        t.shiftKey ||
-        (t.preventDefault(),
-        window.dispatchEvent(
-          new CustomEvent("jb:orialter-open", {
-            detail: { id: e.dataset.openPost },
-          }),
-        ));
+  // 최근 사진 — 누르면 그 사진 원본을 사진 크게 보기(ImageViewer 앨범 모드)로, 같은 글 사진만 ‹ › (2026-12-06 오너)
+  document.querySelectorAll<HTMLElement>("[data-view-photo]").forEach((e) =>
+    e.addEventListener("click", () => {
+      try {
+        openAlbumPhoto(JSON.parse(e.dataset.viewPhoto || ""));
+      } catch {}
     }),
   );
 </script>
@@ -335,13 +334,17 @@ const startTab = newsOpenId ? "news" : "feed";
     padding: 0;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 0;
+    gap: 1px;
   }
-  .grid a {
+  .grid button {
     display: block;
+    width: 100%;
     aspect-ratio: 1;
+    padding: 0;
+    border: 0;
     overflow: hidden;
     background: var(--color-surface-2);
+    cursor: pointer;
   }
   .grid img {
     display: block;
@@ -373,6 +376,10 @@ const startTab = newsOpenId ? "news" : "feed";
       padding: 8px var(--gutter) 16px;
       background: var(--color-surface);
       border-bottom: 1px solid var(--color-rule);
+    }
+    /* 앨범 격자는 화면 폭 끝까지(좌우 여백 없이, 사진 사이 1px — 2026-12-06 오너) */
+    #cm-panel-album {
+      padding-inline: 0;
     }
     .slide-l > :not([hidden]) {
       animation: cm-in-l 0.2s ease-out;
