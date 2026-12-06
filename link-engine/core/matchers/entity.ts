@@ -117,7 +117,7 @@ export interface EntityJudgeOpts {
   firstMentionOnly: boolean;
   /** 이 글에 이미 이어진 대상(편집진 위키 표시·사람 승인) */
   covered?: Set<string>;
-  /** 거절 지문인가(글·글자·대상) */
+  /** 이 글에서 거절한 대상인가(글·대상) */
   rejected?: (m: EntityMention, target: string) => boolean;
   /** 글 전체 글자(지역 조건 확인) */
   docText: string;
@@ -147,6 +147,8 @@ export function judgeEntities(mentions: EntityMention[], dict: EntityDict, o: En
       const group = targets.map((t) => t.key).sort().join("|");
       if (o.firstMentionOnly && (seenGroups.has(group) || paged.some((t) => covered.has(t.key)))) continue;
       seenGroups.add(group);
+      // 후보 대상들도 첫 언급을 쓴 것으로 친다 — 같은 글에 같은 대상의 대기(P1)와 자동이 함께 생기지 않게(리뷰 #117-4)
+      for (const t of paged) covered.add(t.key);
       out.push({ mention: m, status: "pending", ambiguity: "P1", targets: paged.map((t) => t.key), reason: "같은 이름 대상 여럿" });
       continue;
     }

@@ -126,7 +126,7 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
         sameAs: r.tenant === SHARED ? null : arr(m.same_as),
       };
     };
-    const toAlias = (r: EntAliasRow): EntityAliasDef => ({ alias: r.alias, target: r.target, weight: r.weight, mode: (parse<{ mode?: AliasMode }>(r.meta, {}).mode ?? "auto") });
+    const toAlias = (r: EntAliasRow): EntityAliasDef => ({ alias: r.alias, target: r.target, weight: r.weight, tenant: r.tenant, mode: (parse<{ mode?: AliasMode }>(r.meta, {}).mode ?? "auto") });
     this.entDict = new EntityDict(
       t,
       [...sh.entities, ...(res[0].results as unknown as EntityRow[])].map(toDef),

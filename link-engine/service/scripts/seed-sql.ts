@@ -1,6 +1,6 @@
 // migrations/0002_seed.sql·0005_entities.sql 다시 만들기: node --experimental-strip-types link-engine/service/scripts/seed-sql.ts
 import fs from "node:fs";
-import { entitySeedSql, seedSql } from "../src/seed.ts";
+import { entityOverrideSql, entitySeedSql, seedSql } from "../src/seed.ts";
 
 const out = new URL("../migrations/0002_seed.sql", import.meta.url);
 fs.writeFileSync(out, seedSql());
@@ -9,3 +9,6 @@ console.log("wrote", out.pathname);
 const ent = new URL("../migrations/0005_entities.sql", import.meta.url);
 fs.writeFileSync(ent, entitySeedSql());
 console.log("wrote", ent.pathname);
+const ov = new URL("../migrations/0006_entity_overrides.sql", import.meta.url);
+fs.writeFileSync(ov, entityOverrideSql());
+console.log("wrote", ov.pathname);

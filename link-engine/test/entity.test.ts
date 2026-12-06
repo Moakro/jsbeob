@@ -11,6 +11,7 @@ import {
   entityFingerprint,
   findEntityMentions,
   judgeEntities,
+  overrideAliases,
   seedEntities,
   SHARED_ENTITIES,
   type EntityAliasDef,
@@ -34,7 +35,7 @@ const PERSONS: [string, string, string | null][] = [
   ["구암 정사님", "鳩岩", "person/김병철"],
 ];
 
-function jsbeobDict(extra: { ents?: EntityDef[]; aliases?: EntityAliasDef[] } = {}) {
+function jsbeobDict(extra: { ents?: EntityDef[]; aliases?: EntityAliasDef[]; noOverrides?: boolean } = {}) {
   const ents: EntityDef[] = [];
   const als: EntityAliasDef[] = [];
   const add = (kind: EntityDef["kind"], id: string, title: string, names: (string | null)[], o: Partial<EntityDef> = {}) => {
@@ -45,7 +46,8 @@ function jsbeobDict(extra: { ents?: EntityDef[]; aliases?: EntityAliasDef[] } = 
   PLACES.forEach(([n, h], i) => add("place", `place:p${i}`, n, [n, h], { selfKeys: [`point:mp-p${i}`] }));
   BRANCHES.forEach((n, i) => add("place", `point:b${i}`, n, [n]));
   PERSONS.forEach(([n, h, same], i) => add("person", `article:a${i}`, n, [n, h], same ? { sameAs: [same] } : {}));
-  return new EntityDict("jsbeob", [...shared.entities, ...ents, ...(extra.ents ?? [])], [...shared.aliases, ...als, ...(extra.aliases ?? [])]);
+  const ov = extra.noOverrides ? [] : overrideAliases("jsbeob");
+  return new EntityDict("jsbeob", [...shared.entities, ...ents, ...(extra.ents ?? [])], [...shared.aliases, ...ov, ...als, ...(extra.aliases ?? [])]);
 }
 const D = jsbeobDict();
 const key = (kind: string, id: string) => `jsbeob:${kind}/${id}`;
@@ -66,7 +68,8 @@ test("공용 사전 시드: 위키 220종 화면 이름 모두, 오너 결정(�
   assert.deepEqual(g("강순임").aliases.map(([a]) => a).sort(), ["강순임", "화은당", "화은당 선사", "화은당선사", "화은당선사님"].sort());
   const jeungsan = Object.fromEntries(g("강증산").aliases);
   for (const t of ["상제", "옥황상제", "미륵불", "미륵존불", "彌勒尊佛"]) assert.equal(jeungsan[t], "editor", t);
-  for (const t of ["대선생", "강증산", "상제님", "姜甑山"]) assert.equal(jeungsan[t], "auto", t);
+  for (const t of ["강증산", "姜甑山"]) assert.equal(jeungsan[t], "auto", t);
+  for (const t of ["대선생", "상제님"]) assert.equal(jeungsan[t], "editor", `${t}: 공용은 위키 표시에서만(jsbeob 은 덮어쓰기로 자동, 리뷰 #117-2)`);
   assert.equal(Object.fromEntries(g("권씨-모친").aliases)["權氏"], "none");
   for (const p of ["오선위기", "군신봉조", "선녀직금", "호승예불"]) assert.equal(g(p).kind, "place", p);
   assert.equal(g("남조선").kind, "term");
@@ -80,7 +83,8 @@ test("공용 사전 시드: 위키 220종 화면 이름 모두, 오너 결정(�
 test("재현율: 위키 표시 t 줄 1,220개에서 표시를 지우고 돌리면 같은 대상을 찾는다", () => {
   const fx = JSON.parse(fs.readFileSync(new URL("../core/fixtures/wiki/t-lines.json", import.meta.url), "utf8")) as { marks: number; lines: { t: string }[] };
   assert.equal(fx.marks, 1220);
-  const sharedOnly = new EntityDict("jsbeob", shared.entities, shared.aliases);
+  // 공용 사전 + jsbeob 덮어쓰기('상제님'·'대선생' 자동) — jsbeob 이 실제로 쓰는 사전
+  const sharedOnly = new EntityDict("jsbeob", shared.entities, [...shared.aliases, ...overrideAliases("jsbeob")]);
   let total = 0;
   let found = 0;
   let byDesign = 0;
@@ -205,7 +209,7 @@ test("글자 경계: 낱말 일부는 버리고 조사는 허용, 사이트 링�
 test("거절 지문은 다시 만들지 않는다(같은 글·같은 글자·같은 대상 — 다른 자리의 같은 이름도)", () => {
   const first = run(["금산사에 갔다.", "금산사"]);
   const fp = first.links[0].fingerprint;
-  assert.equal(fp, entityFingerprint("article:doc", "금산사", placeKey("금산사")));
+  assert.equal(fp, entityFingerprint("article:doc", placeKey("금산사")));
   const again = run(["금산사에 갔다.", "금산사"], { rejected: new Set([fp]) });
   assert.equal(again.links.length, 0);
 });
@@ -251,4 +255,47 @@ test("판정 함수 단독: 같은 이름 대상 여럿이면 첫 묶음만", ()
   const ms = findEntityMentions([{ block: "b", field: "text", text: "화은당에 가고 화은당에 또 갔다." }], D);
   const v = judgeEntities(ms, D, { srcKey: "article:z", firstMentionOnly: true, docText: "" });
   assert.equal(v.length, 1);
+});
+
+test("리뷰 #117-2: '상제님'·'대선생'은 공용 editor — jsbeob 덮어쓰기로만 자동, 덮어쓰기를 빼면 자동 0", () => {
+  assert.deepEqual(run("상제님께서 이르시니라.").links.map((l) => [l.status, l.tgtId]), [["auto", personKey("증산상제님")]]);
+  const off = jsbeobDict({ noOverrides: true });
+  assert.equal(run(["상제님께서 이르시니라.", "대선생께서"], { dict: off }).links.length, 0);
+  assert.equal(off.resolveWiki("강증산", "상제님"), personKey("증산상제님"), "위키 표시로는 그대로 이어짐");
+  // 다른 사용처는 공용만 → 자동 0
+  const other = new EntityDict("othertenant", shared.entities, [...shared.aliases, ...overrideAliases("jsbeob")]);
+  assert.equal(other.targets("상제님").length, 0);
+  // 소개 글 meta.aliases 에 일반 칭호를 넣어도 자동 찾기는 안 켜진다(덮어쓰기 행으로만)
+  const withAlias = jsbeobDict({ noOverrides: true, aliases: [{ alias: "상제", target: personKey("증산상제님"), mode: "auto", weight: 1 }, { alias: "상제님", target: personKey("증산상제님"), mode: "auto", weight: 1 }] });
+  assert.equal(run("상제께서 상제님과", { dict: withAlias }).links.length, 0);
+});
+
+test("리뷰 #117-3: 거절은 (글, 대상) — 한 이름을 거절하면 같은 글의 다른 이름도 다시 안 붙음, 옛 (글·글자·대상) 지문 행도 막음", () => {
+  const first = run(["상제님께서 이르셨다.", "강증산이라 하였다."]);
+  assert.deepEqual(first.links.map((l) => l.surface), ["상제님"]);
+  const again = run(["상제님께서 이르셨다.", "강증산이라 하였다."], { rejected: new Set([first.links[0].fingerprint]) });
+  assert.equal(again.links.length, 0);
+  // 옛 지문(다른 공식)의 거절 행 — 거절 행의 대상으로 막는다
+  const old = run(["상제님께서 이르셨다.", "강증산이라 하였다."], {
+    existing: [{ id: "r", mentionKey: "m", fingerprint: "old-format", tgtType: "entity", tgtId: personKey("증산상제님"), origin: "engine", status: "rejected" }],
+  });
+  assert.equal(old.links.length, 0);
+  // 다른 글에는 영향 없음
+  assert.equal(run(["강증산이라 하였다."], { src: "article:other", rejected: new Set([first.links[0].fingerprint]) }).links.length, 1);
+});
+
+test("리뷰 #117-4: 같은 이름 여럿(P1) 대기도 첫 언급 — 같은 글에 같은 대상의 대기+자동이 함께 안 생김", () => {
+  const r = run(["본부 화은당에 들렀다.", "화은당 선사님께서 말씀하셨다.", "금산사에 갔다."]);
+  assert.deepEqual(r.links.map((l) => [l.surface, l.status]), [["화은당", "pending"], ["화은당", "pending"], ["금산사", "auto"]]);
+});
+
+test("리뷰 #117-5: 위키 다시 풀기는 같은 언급·같은 대상 행이 이미 있으면 바꾸지 않음(바뀜으로 안 셈)", () => {
+  const base = { mentionKey: "m", fingerprint: "f", tgtType: "entity", origin: "editor" as const, matcher: "wiki", block: "b0", field: "text", surface: "구암", occurrence: 1, startAt: 0, wiki: "김병철" };
+  const r = run("구암이 오셨다.", {
+    existing: [
+      { ...base, id: "w1", tgtId: "shared:person/김병철", status: "unresolved" as const },
+      { ...base, id: "w2", tgtId: personKey("구암 정사님"), status: "approved" as const },
+    ],
+  });
+  assert.deepEqual(r.editorUpdates, []);
 });

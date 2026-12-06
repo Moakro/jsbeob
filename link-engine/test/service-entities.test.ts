@@ -108,7 +108,7 @@ describe("장소·인물·용어(P6, 로컬 wrangler dev --test-scheduled)", { s
       { surface: "금산사", src_block: "b1", tgt_id: key("place", GEUMSAN), status: "auto", ambiguity: null, matcher: "place" },
       { surface: "화은당", src_block: "b1", tgt_id: key("person", PERSON), status: "pending", ambiguity: "P1", matcher: "person" },
       { surface: "화은당", src_block: "b1", tgt_id: key("place", BUILDING), status: "pending", ambiguity: "P1", matcher: "place" },
-      { surface: "화은당 선사님", src_block: "b2", tgt_id: key("person", PERSON), status: "auto", ambiguity: null, matcher: "person" },
+      // '화은당 선사님'(b2)은 같은 대상의 P1 대기가 먼저 있어 첫 언급이 아님(리뷰 #117-4)
     ]);
     assert.equal(n(`SELECT COUNT(*) AS n FROM links WHERE tenant = 'jsbeob' AND src_key = ${q(GEUMSAN)}`), 0, "자기 페이지");
     // 위키 표시 자리는 건드리지 않음(장 글)
@@ -126,15 +126,32 @@ describe("장소·인물·용어(P6, 로컬 wrangler dev --test-scheduled)", { s
     assert.deepEqual(m.candidates.map((c: { name: string }) => c.name).sort(), ["화은당", "화은당 선사님"]);
   });
 
+  test("리뷰 #117-1·2: PUT /v1/entities 는 덮어쓰기 행(jsbeob '상제님'·'대선생' → 공용 강증산)을 지우지 않고, 덮어쓰기로 자동", async () => {
+    await call("PUT", "/v1/entities", { entities: [...ENTITIES.slice(0, 3), { kind: "person", id: "article:js", title: "증산상제님", aliases: ["증산상제님"], meta: { same_as: ["person/강증산"] } }] });
+    assert.equal(n(`SELECT COUNT(*) AS n FROM link_aliases WHERE tenant = 'jsbeob' AND target = 'shared:person/강증산'`), 2);
+    await call("PUT", `/v1/sources/${enc("article:a2")}`, { title: "글2", fragments: [{ block: "c", field: "text", text: "상제님께서 이르시니 대선생이라." }] });
+    await drain();
+    assert.deepEqual(svc.query(`SELECT surface, tgt_id, status FROM links WHERE tenant = 'jsbeob' AND src_key = 'article:a2'`), [
+      { surface: "상제님", tgt_id: key("person", "article:js"), status: "auto" },
+    ]);
+    // 거절은 (글, 대상): 거절 뒤 다시 돌려도 '대선생'으로 다시 안 붙음(리뷰 #117-3)
+    const mk = svc.query(`SELECT mention_key FROM links WHERE tenant = 'jsbeob' AND src_key = 'article:a2'`)[0].mention_key as string;
+    await call("POST", `/v1/mentions/${enc(mk)}/reject`, { by: "t" });
+    svc.sql(`INSERT OR IGNORE INTO link_dirty (tenant, src_key, reason) VALUES ('jsbeob', 'article:a2', 'manual');`);
+    await drain();
+    assert.equal(n(`SELECT COUNT(*) AS n FROM links WHERE tenant = 'jsbeob' AND src_key = 'article:a2' AND status IN ('auto','pending')`), 0);
+  });
+
   test("같은 입력으로 다시 깨우면 다시 보지 않음, 사전이 바뀌면 처리한 출처를 다시 대기열에(위키 표시도 다시 풀림)", async () => {
     await svc.cron();
     assert.equal(dirty(), 0, "사전 그대로 → 재검사 없음");
     // 일본 대상 화면이 생김(같은 종류·같은 이름 → 공용 '일본'을 대신)
     await call("PUT", "/v1/entities", { entities: [...ENTITIES.slice(0, 3), { kind: "place", id: "place:jp", title: "일본", aliases: ["일본"] }] });
+    assert.equal(n(`SELECT COUNT(*) AS n FROM link_aliases WHERE tenant = 'jsbeob' AND target LIKE 'shared:%'`), 2, "덮어쓰기 행은 그대로");
     await drain();
     const w = svc.query(`SELECT tgt_id, status FROM links WHERE tenant = 'jsbeob' AND src_key = 'article:ch1' AND surface = '일본'`);
     assert.deepEqual(w, [{ tgt_id: key("place", "place:jp"), status: "approved" }]);
     const eng = svc.query(`SELECT COUNT(DISTINCT src_key) AS n FROM link_state WHERE tenant = 'jsbeob' AND engine_ver LIKE 'cite@1+entity@1#%'`);
-    assert.equal(Number(eng[0].n), 3, "모든 출처가 새 사전 지문으로 처리됨");
+    assert.equal(Number(eng[0].n), 4, "모든 출처가 새 사전 지문으로 처리됨");
   });
 });

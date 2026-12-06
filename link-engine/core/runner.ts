@@ -88,9 +88,12 @@ export function entityMentionKey(srcKey: string, m: Pick<EntityMention, "block" 
   return hash64(["entity", srcKey, m.block, m.field, m.surface, m.occurrence].join("|"));
 }
 
-/** 거절 기억(글 단위): 같은 글·같은 글자·같은 대상 — 첫 언급만 잇으므로 블록·순번을 빼서 다른 자리의 같은 이름도 다시 안 나온다 */
-export function entityFingerprint(srcKey: string, surface: string, target: string): string {
-  return hash64(["entity", srcKey, surface.replace(/\s+/g, ""), target].join("|"));
+/**
+ * 거절 기억(글 단위): 같은 글·같은 대상 — 한 글에서 그 대상 연결을 거절하면 그 글의 다른 이름 언급('상제님' 거절 뒤 '강증산')도
+ * 다시 안 붙는다(리뷰 #117-3). 전에 만든 (글·글자·대상) 지문의 거절 행은 analyzeEntities 가 거절 행의 대상으로 함께 막는다
+ */
+export function entityFingerprint(srcKey: string, target: string): string {
+  return hash64(["entity", srcKey, target].join("|"));
 }
 
 /** 블록 글자에서 surface 의 자리(start 가 맞으면 그것, 아니면 occurrence 번째) */
@@ -134,7 +137,7 @@ function entityDraft(srcKey: string, v: EntityVerdict, target: string): LinkDraf
     origin: "engine",
     status: v.status,
     mentionKey: entityMentionKey(srcKey, m),
-    fingerprint: entityFingerprint(srcKey, m.surface, target),
+    fingerprint: entityFingerprint(srcKey, target),
     engineVer: ENGINE_VERSION,
   };
 }
@@ -163,12 +166,16 @@ export function analyzeEntities(src: SourceDoc, dict: EntityDict, o: { firstMent
       const k = dict.resolveWiki(e.wiki, e.surface);
       const next = k ?? `wiki:${e.wiki}`;
       const st = k && dict.hasPage(k) ? "approved" : "unresolved";
-      if (next !== e.tgtId || st !== e.status) editorUpdates.push({ id: e.id, tgtId: next, status: st });
+      // 같은 언급·같은 대상의 다른 행이 이미 있으면 고칠 수 없다(UNIQUE) — 그대로 둔다(매번 '바뀜'으로 세지 않게, 리뷰 #117-5)
+      const clash = next !== e.tgtId && existing.some((o) => o.id !== e.id && o.mentionKey === e.mentionKey && o.tgtType === e.tgtType && o.tgtId === next);
+      if (!clash && (next !== e.tgtId || st !== e.status)) editorUpdates.push({ id: e.id, tgtId: next, status: st });
       tgtId = next;
       status = st;
     }
     if (e.tgtType === "entity" && (status === "approved" || (e.origin === "editor" && status !== "unresolved"))) covered.add(tgtId);
   }
+  // 이 글에서 거절한 대상(지문 모양과 관계없이 거절 행의 대상 — 옛 (글·글자·대상) 지문 행 호환)
+  const rejectedTargets = new Set(existing.filter((e) => e.status === "rejected" && e.tgtType === "entity").map((e) => e.tgtId));
   const mentions = findEntityMentions(src.fragments, dict, spans);
   const docText = src.fragments.map((f) => f.text).join("\n");
   const verdicts = judgeEntities(mentions, dict, {
@@ -176,7 +183,7 @@ export function analyzeEntities(src: SourceDoc, dict: EntityDict, o: { firstMent
     firstMentionOnly: o.firstMentionOnly,
     covered,
     docText,
-    rejected: o.rejected ? (m, t) => o.rejected!.has(entityFingerprint(src.key, m.surface, t)) : undefined,
+    rejected: (_m, t) => rejectedTargets.has(t) || !!o.rejected?.has(entityFingerprint(src.key, t)),
   });
   // 화면 없는 대상(못 찾음)은 연결 행으로 두지 않는다 — 대상 화면이 생기면 사전 지문이 바뀌어 출처를 다시 보므로(5.2-4) 그때 잇는다.
   // (편집진 위키 표시는 표시마다 행을 두고 unresolved 로 남긴다 — putEditorLinks)

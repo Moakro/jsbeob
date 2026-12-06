@@ -30,6 +30,13 @@ export interface ProcessOutcome {
   chars: number;
   /** write:false 로 부르면 쓰기 문장을 돌려준다(실행기가 여러 출처를 한 batch 로 쓴다 — D1 왕복을 줄임) */
   stmts?: D1PreparedStatement[];
+  /** stmts 중 편집진 위키 다시 풀기 문장의 자리 — 실제로 바뀐 행(changes)이 있을 때만 화면 바뀜으로 친다(리뷰 #117-5) */
+  wikiIdx?: number[];
+}
+
+/** 쓴 결과에서 편집진 위키 다시 풀기가 실제로 바꾼 행 수 */
+export function wikiChanged(results: { meta?: { changes?: number } }[], idx: number[] | undefined, offset = 0): number {
+  return (idx ?? []).reduce((n, i) => n + Number(results[offset + i]?.meta?.changes ?? 0), 0);
 }
 
 /**
@@ -96,11 +103,12 @@ export async function processSource(
     if (fresh !== r.links) r = { ...r, links: fresh };
     const plan = planWrites(existing, fresh);
     if (!o.dry) {
+      const wikiStmts = r.editorUpdates.map((u) => s.updateEditorWiki(u));
       const stmts: D1PreparedStatement[] = [
         ...(plan.insert.length ? [s.insertLinks(plan.insert, o.runId)] : []),
         ...plan.update.map((u) => s.updateLink(u.id, u.draft, o.runId)),
         ...(plan.remove.length ? [s.removeLinks(plan.remove)] : []),
-        ...r.editorUpdates.map((u) => s.updateEditorWiki(u)),
+        ...wikiStmts,
         // 처리한 글자의 해시(읽은 값) — 그 사이 새 글자가 들어왔으면 그것은 대기열에 남아 다음에 처리된다
         s.q(
           `INSERT INTO link_state (tenant, src_key, blocks_hash, engine_ver, scanned_at, fail_count, last_error) VALUES (?, ?, ?, ?, datetime('now'), 0, NULL)
@@ -112,14 +120,15 @@ export async function processSource(
         ),
         dropDirty(),
       ];
+      const wikiIdx = wikiStmts.map((w) => stmts.indexOf(w));
       if (o.write === false) {
-        const visible = visibleChange(existing, plan) || r.editorUpdates.length > 0;
-        return { key, result: r, plan, counted: plan.counted, visibleChanged: visible, chars, stmts };
+        // 위키 다시 풀기의 화면 바뀜은 쓴 뒤(실행기 flush) changes 로 더한다
+        return { key, result: r, plan, counted: plan.counted, visibleChanged: visibleChange(existing, plan), chars, stmts, wikiIdx };
       }
-      await batchAll(s.db, stmts);
+      const res = await s.db.batch(stmts);
+      return { key, result: r, plan, counted: plan.counted, visibleChanged: visibleChange(existing, plan) || wikiChanged(res, wikiIdx) > 0, chars };
     }
-    const visible = visibleChange(existing, plan) || r.editorUpdates.length > 0;
-    return { key, result: r, plan, counted: plan.counted, visibleChanged: visible, chars };
+    return { key, result: r, plan, counted: plan.counted, visibleChanged: visibleChange(existing, plan), chars };
   } catch (e) {
     return recordFailure(s, key, String(e).slice(0, 500), o.dry, chars);
   }
