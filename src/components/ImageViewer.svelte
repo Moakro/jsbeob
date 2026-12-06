@@ -248,6 +248,7 @@
   }
   .iv-nav {
     position: absolute;
+    z-index: 1;
     top: 50%;
     transform: translateY(-50%);
     width: 44px;
