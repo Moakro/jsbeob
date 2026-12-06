@@ -5,6 +5,7 @@
   import { onMount, tick } from "svelte";
   import { api, BOARDS, boardBase, postHref, type BoardConfig, type PostDetail, type MeUser } from "../../lib/api";
   import YouTubeEmbed from "./YouTubeEmbed.svelte";
+  import { videoThumbs } from "../../lib/video-thumb";
   import SeriesBox from "./SeriesBox.svelte";
   import PublishToggle from "./PublishToggle.svelte";
   import ThemeRows from "../content/ThemeRows.svelte";
@@ -312,7 +313,7 @@
       <SeriesBox title={series.title} items={series.items} />
     {/if}
 
-    <div class="prose">{@html post.body_html}</div>
+    <div class="prose">{@html videoThumbs(post.body_html)}</div>
 
     <!-- 블록 본문(has_blocks)은 사진·영상이 본문 안에 있다 — 예전 글만 첨부를 따로 보인다 -->
     {#if post.attachments.length && !post.has_blocks}

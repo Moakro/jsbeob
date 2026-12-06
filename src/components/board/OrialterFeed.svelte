@@ -21,6 +21,7 @@
   import { shareLink } from "../../lib/share";
   import { BRANCHES } from "../../data/branches";
   import ModalFrame from "../ModalFrame.svelte";
+  import { videoThumbs } from "../../lib/video-thumb";
   import ShareIcon from "../ShareIcon.svelte";
   import PublishToggle from "./PublishToggle.svelte";
   import AlbumRows from "./AlbumRows.svelte";
@@ -677,7 +678,7 @@
                 fetchpriority={pi < 2 && i === 0 ? "high" : undefined}
               />
               {#if a.video}
-                <span class="play" aria-hidden="true"
+                <span class="v-play" aria-hidden="true"
                   ><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"></path></svg></span
                 >
               {/if}
@@ -808,7 +809,7 @@
             }}
           />
           <div class="om-body">
-            {@html post.body_html}
+            {@html videoThumbs(post.body_html)}
             <!-- 블록 본문이 아니면(예전 글) 첨부 사진을 따로 -->
             {#if !post.has_blocks}
               {#each post.attachments.filter((a: any) => a.type === "image" && a.url) as a}
@@ -1223,25 +1224,6 @@
   .ph.video {
     position: relative;
   }
-  .ph .play {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    transform: translate(-50%, -50%);
-    border-radius: 50%;
-    background: #1f1c1a99;
-    color: #fff;
-    pointer-events: none;
-  }
-  .ph .play svg {
-    width: 28px;
-    height: 28px;
-    margin-left: 3px;
-  }
   .yt-note {
     margin: 6px 0 0;
     color: var(--color-secondary);
@@ -1620,14 +1602,6 @@
   @media (max-width: 760px) {
     .om-body {
       --om-pad: 16px;
-      /* 영상이 모달 밖으로 나가는 폭 — 모달 양옆 여백만큼이면 화면 끝까지 (0이면 모달 폭) (2026-11-23) */
-      --om-video-out: var(--mf-side, 24px);
-    }
-    .om-body :global(.blk-video) {
-      margin-inline: calc(-1 * (var(--om-pad) + var(--om-video-out)));
-    }
-    .om-body :global(.blk-video) :global(figcaption) {
-      padding-inline: calc(var(--om-pad) + var(--om-video-out));
     }
     .om-comments {
       padding-inline: 16px;
