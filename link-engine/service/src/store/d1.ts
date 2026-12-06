@@ -1,6 +1,7 @@
 // ports(core/ports.ts)의 엔진 D1 구현(설계 2.1 service/src/store/d1.ts).
 // 한 인스턴스 = 한 사용처. 모든 질의는 인증에서 정해진 tenant(와 공용 'shared')로만 묶인다(2.5).
 
+import { EntityDict, type AliasMode, type EntityAliasDef, type EntityDef, type EntityKind } from "../../../core/entities.ts";
 import { EditionIndex, indexChapter, type ChapterInput } from "../../../core/loci.ts";
 import { hash64 } from "../../../core/normalize.ts";
 import type { ExistingLink, LinkStore, LociStore, RunLog, SourceStore } from "../../../core/ports.ts";
@@ -27,6 +28,45 @@ const parse = <T>(s: string | null | undefined, d: T): T => {
   }
 };
 
+interface EntityRow { tenant: string; kind: string; id: string; title: string; url: string | null; meta: string | null }
+interface EntAliasRow { tenant: string; alias: string; target: string; weight: number; meta: string | null }
+
+/** 공용 사전 행 — 한 번 깨어남 안에서 사용처끼리 함께 쓴다 */
+export interface SharedEntityRows { entities: EntityRow[]; aliases: EntAliasRow[] }
+
+/** 한 출처를 처리할 때 읽는 것(5.4-3) — 여러 출처를 한 번에 미리 읽을 수 있다(prefetch) */
+export interface SourceBundle {
+  source: { doc: SourceDoc; blocksHash: string } | null;
+  existing: ExistingLink[];
+  rejected: Set<string>;
+}
+
+const LINK_COLS = `id, mention_key, fingerprint, tgt_type, tgt_id, origin, status, ambiguity, score, tgt_anchor, tgt_anchor_end,
+                   matcher, src_block, src_field, surface, occurrence, start_at, CASE WHEN matcher = 'wiki' THEN json_extract(evidence, '$.wiki') END AS wiki`;
+
+function rowToExisting(r: Record<string, unknown>): ExistingLink {
+  return {
+    id: String(r.id),
+    mentionKey: String(r.mention_key),
+    fingerprint: String(r.fingerprint),
+    tgtType: String(r.tgt_type),
+    tgtId: String(r.tgt_id),
+    origin: r.origin as ExistingLink["origin"],
+    status: r.status as ExistingLink["status"],
+    ambiguity: (r.ambiguity as ExistingLink["ambiguity"]) ?? null,
+    score: (r.score as number | null) ?? null,
+    tgtAnchor: String(r.tgt_anchor ?? ""),
+    tgtAnchorEnd: String(r.tgt_anchor_end ?? ""),
+    matcher: String(r.matcher ?? ""),
+    block: String(r.src_block ?? ""),
+    field: String(r.src_field ?? "text"),
+    surface: String(r.surface ?? ""),
+    occurrence: Number(r.occurrence ?? 1),
+    startAt: r.start_at == null ? null : Number(r.start_at),
+    wiki: r.wiki == null ? null : String(r.wiki),
+  };
+}
+
 /** 작품 하나가 어느 사용처 것인지(사용처 전용 → 공용 순) */
 export interface WorkOwner { tenant: string; work: WorkDef }
 
@@ -38,13 +78,94 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
   private editions = new Map<string, EditionIndex | null>();
   /** 공용 책 본문 색인 — 한 번 깨어남 안에서 사용처끼리 함께 쓴다(5.4-4 책마다 한 번만 읽기) */
   private sharedEditions: Map<string, EditionIndex | null>;
+  private sharedEntities: { rows: SharedEntityRows | null };
+  private entDict: EntityDict | null = null;
+  private pre = new Map<string, SourceBundle>();
   queries = 0;
 
-  constructor(db: D1Database, tenant: string, opts: { sharedEditions?: Map<string, EditionIndex | null> } = {}) {
+  constructor(db: D1Database, tenant: string, opts: { sharedEditions?: Map<string, EditionIndex | null>; sharedEntities?: { rows: SharedEntityRows | null } } = {}) {
     if (!tenant || tenant === SHARED) throw new Error("사용처가 필요합니다");
     this.db = db;
     this.tenant = tenant;
     this.sharedEditions = opts.sharedEditions ?? new Map();
+    this.sharedEntities = opts.sharedEntities ?? { rows: null };
+  }
+
+  // ── EntityStore(P6) ────────────────────────────────────────
+
+  /** 장소·인물·용어 사전(공용 + 이 사용처, 합친 뒤). 깨어날 때 사용처마다 한 번(공용 행은 사용처끼리 함께) */
+  async entityDict(): Promise<EntityDict> {
+    if (this.entDict) return this.entDict;
+    const t = this.tenant;
+    const own = (sql: string) => this.q(sql, t);
+    const needShared = !this.sharedEntities.rows;
+    const stmts = [
+      own(`SELECT tenant, kind, id, title, url, meta FROM link_entities WHERE tenant = ?`),
+      own(`SELECT tenant, alias, target, weight, meta FROM link_aliases WHERE tenant = ? AND kind <> 'work'`),
+    ];
+    if (needShared)
+      stmts.push(
+        this.q(`SELECT tenant, kind, id, title, url, meta FROM link_entities WHERE tenant = ?`, SHARED),
+        this.q(`SELECT tenant, alias, target, weight, meta FROM link_aliases WHERE tenant = ? AND kind <> 'work' ORDER BY ord, rowid`, SHARED),
+      );
+    const res = await this.db.batch(stmts);
+    if (needShared) this.sharedEntities.rows = { entities: res[2].results as unknown as EntityRow[], aliases: res[3].results as unknown as EntAliasRow[] };
+    const sh = this.sharedEntities.rows!;
+    const toDef = (r: EntityRow): EntityDef => {
+      const m = parse<{ same_as?: unknown; self_keys?: unknown; context?: unknown }>(r.meta, {});
+      const arr = (v: unknown) => (Array.isArray(v) ? v.map(String) : null);
+      return {
+        key: `${r.tenant}:${r.kind}/${r.id}`,
+        tenant: r.tenant,
+        kind: r.kind as EntityKind,
+        id: r.id,
+        title: r.title,
+        url: r.url ?? null,
+        context: arr(m.context),
+        selfKeys: arr(m.self_keys) ?? [],
+        sameAs: r.tenant === SHARED ? null : arr(m.same_as),
+      };
+    };
+    const toAlias = (r: EntAliasRow): EntityAliasDef => ({ alias: r.alias, target: r.target, weight: r.weight, mode: (parse<{ mode?: AliasMode }>(r.meta, {}).mode ?? "auto") });
+    this.entDict = new EntityDict(
+      t,
+      [...sh.entities, ...(res[0].results as unknown as EntityRow[])].map(toDef),
+      [...sh.aliases, ...(res[1].results as unknown as EntAliasRow[])].map(toAlias),
+    );
+    return this.entDict;
+  }
+
+  /** 출처 여러 개의 조각·기존 연결을 한 번(D1 왕복 1번)에 읽어 둔다(P6 성능 — 전에는 출처마다 3번) */
+  async prefetch(keys: string[]): Promise<void> {
+    const want = keys.filter((k) => !this.pre.has(k));
+    if (!want.length) return;
+    const t = this.tenant;
+    const ks = JSON.stringify(want);
+    const [src, links] = await this.db.batch([
+      this.q(`SELECT src_key, title, url, fragments, blocks_hash FROM link_sources WHERE tenant = ? AND src_key IN (SELECT value FROM json_each(?))`, t, ks),
+      this.q(`SELECT src_key, ${LINK_COLS} FROM links WHERE tenant = ? AND src_key IN (SELECT value FROM json_each(?))`, t, ks),
+    ]);
+    for (const k of want) this.pre.set(k, { source: null, existing: [], rejected: new Set() });
+    for (const r of src.results as { src_key: string; title: string | null; url: string | null; fragments: string; blocks_hash: string }[]) {
+      const doc: SourceDoc = { key: r.src_key, fragments: parse(r.fragments, []) };
+      if (r.title != null) doc.title = r.title;
+      if (r.url != null) doc.url = r.url;
+      this.pre.get(r.src_key)!.source = { doc, blocksHash: r.blocks_hash };
+    }
+    for (const r of links.results as Record<string, unknown>[]) {
+      const b = this.pre.get(String(r.src_key))!;
+      const e = rowToExisting(r);
+      b.existing.push(e);
+      if (e.status === "rejected") b.rejected.add(e.fingerprint);
+    }
+  }
+
+  /** 한 출처 처리에 필요한 것 — 미리 읽어 둔 것이 있으면 그것(한 번 쓰고 버림), 없으면 한 번에 읽는다 */
+  async bundle(key: string): Promise<SourceBundle> {
+    if (!this.pre.has(key)) await this.prefetch([key]);
+    const b = this.pre.get(key)!;
+    this.pre.delete(key);
+    return b;
   }
 
   /** 질의 하나(쿼리 수를 센다 — 실행기 예산 5.4) */
@@ -185,24 +306,8 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
   // ── LinkStore ──────────────────────────────────────────────
 
   async forSource(srcKey: string): Promise<ExistingLink[]> {
-    const { results } = await this.q(
-      `SELECT id, mention_key, fingerprint, tgt_type, tgt_id, origin, status, ambiguity, score, tgt_anchor, tgt_anchor_end
-         FROM links WHERE tenant = ? AND src_key = ?`,
-      this.tenant, srcKey,
-    ).all<Record<string, unknown>>();
-    return results.map((r) => ({
-      id: String(r.id),
-      mentionKey: String(r.mention_key),
-      fingerprint: String(r.fingerprint),
-      tgtType: String(r.tgt_type),
-      tgtId: String(r.tgt_id),
-      origin: r.origin as ExistingLink["origin"],
-      status: r.status as ExistingLink["status"],
-      ambiguity: (r.ambiguity as ExistingLink["ambiguity"]) ?? null,
-      score: (r.score as number | null) ?? null,
-      tgtAnchor: String(r.tgt_anchor ?? ""),
-      tgtAnchorEnd: String(r.tgt_anchor_end ?? ""),
-    }));
+    const { results } = await this.q(`SELECT ${LINK_COLS} FROM links WHERE tenant = ? AND src_key = ?`, this.tenant, srcKey).all<Record<string, unknown>>();
+    return results.map(rowToExisting);
   }
 
   async rejectedFingerprints(srcKey: string): Promise<Set<string>> {
@@ -223,11 +328,43 @@ export class D1Stores implements LociStore, SourceStore, LinkStore {
     );
   }
 
+  /** 여러 줄을 문장 하나로(json_each) — 출처 하나의 새 연결이 많아도(장소·인물·용어) 쿼리 하나(P6 성능) */
+  insertLinks(ds: LinkDraft[], runId: number | null): D1PreparedStatement {
+    const rows = ds.map((d) => [
+      newId(), d.matcher, d.srcKey, d.srcBlock, d.srcField, d.surface, d.occurrence, d.startAt, d.endAt, d.tgtType, d.tgtId, d.tgtChapter,
+      d.tgtAnchor, d.tgtAnchorEnd, d.score, JSON.stringify(d.evidence), d.ambiguity, d.origin, d.status, d.mentionKey, d.fingerprint, d.engineVer,
+    ]);
+    const c = (i: number) => `json_extract(value, '$[${i}]')`;
+    return this.q(
+      `INSERT INTO links (tenant, id, matcher, src_key, src_block, src_field, surface, occurrence, start_at, end_at, tgt_type, tgt_id, tgt_chapter,
+                          tgt_anchor, tgt_anchor_end, score, evidence, ambiguity, origin, status, mention_key, fingerprint, engine_ver, run_id)
+       SELECT ?, ${Array.from({ length: 22 }, (_, i) => c(i)).join(", ")}, ? FROM json_each(?) WHERE true
+       ON CONFLICT DO NOTHING`,
+      this.tenant, runId, JSON.stringify(rows),
+    );
+  }
+
+  removeLinks(ids: string[]): D1PreparedStatement {
+    return this.q(
+      `DELETE FROM links WHERE tenant = ? AND id IN (SELECT value FROM json_each(?)) AND origin = 'engine' AND status IN ('auto','pending','unresolved','stale')`,
+      this.tenant, JSON.stringify(ids),
+    );
+  }
+
+  /** 편집진 위키 연결 다시 풀기(대상·상태만, 사전이 바뀌었을 때) */
+  updateEditorWiki(u: { id: string; tgtId: string; status: string }): D1PreparedStatement {
+    return this.q(
+      `UPDATE links SET tgt_id = ?, status = ?, updated_at = datetime('now') WHERE tenant = ? AND id = ? AND origin = 'editor' AND matcher = 'wiki'
+         AND NOT EXISTS (SELECT 1 FROM links o WHERE o.tenant = links.tenant AND o.mention_key = links.mention_key AND o.tgt_type = links.tgt_type AND o.tgt_id = ? AND o.id <> links.id)`,
+      u.tgtId, u.status, this.tenant, u.id, u.tgtId,
+    );
+  }
+
   updateLink(id: string, d: LinkDraft, runId: number | null): D1PreparedStatement {
     return this.q(
       `UPDATE links SET surface = ?, occurrence = ?, start_at = ?, end_at = ?, tgt_chapter = ?, tgt_anchor = ?, tgt_anchor_end = ?, score = ?, evidence = ?,
                         ambiguity = ?, status = ?, fingerprint = ?, engine_ver = ?, run_id = ?, updated_at = datetime('now')
-        WHERE tenant = ? AND id = ? AND origin = 'engine'`,
+        WHERE tenant = ? AND id = ? AND origin = 'engine' AND status IN ('auto','pending','unresolved','stale')`,
       d.surface, d.occurrence, d.startAt, d.endAt, d.tgtChapter, d.tgtAnchor, d.tgtAnchorEnd, d.score, JSON.stringify(d.evidence),
       d.ambiguity, d.status, d.fingerprint, d.engineVer, runId, this.tenant, id,
     );

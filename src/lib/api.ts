@@ -302,6 +302,8 @@ export interface LinkReviewSource {
   url: string | null;
   mentions: {
     mention_key: string;
+    /** cite(경전 인용) / place·person·term(장소·인물·용어, P6) */
+    matcher?: string;
     surface: string;
     quote: string | null;
     context: string;

@@ -7,7 +7,7 @@ import { formatPhone } from "../src/lib/phone";
 import { attachEngineLinks } from "./link/render";
 import { srcKey, targetBacklinks } from "./link/client";
 import { syncAfterSave } from "./link/sync";
-import { THEME_KEY_SQL, themeHref, BlockError, DOC_MARKER, MEMBER_KEY_RE, allMediaIds, blocksForEditor, blocksFromLegacy, imageItems, loadArticleRefs, loadRenderCtx, loadTargetBlocks, normalizeBlocks, parseStoredBlocks, plainFromBlocks, pointStyles, markerSpan, REF_KINDS, refHref, refsOf, renderBlocks, resolveBlocks, s, stripWiki } from "./blocks";
+import { THEME_KEY_SQL, themeHref, BlockError, DOC_MARKER, MEMBER_KEY_RE, allMediaIds, blocksForEditor, blocksFromLegacy, imageItems, loadArticleRefs, loadRefsOfKind, loadRenderCtx, loadTargetBlocks, normalizeBlocks, parseStoredBlocks, plainFromBlocks, pointStyles, markerSpan, REF_KINDS, refHref, refsOf, renderBlocks, resolveBlocks, s, stripWiki } from "./blocks";
 
 const ARTICLE_KINDS = {
   about: ["person", "doctrine", "history", "org", "branches", "anthem", "directions", "overview"],
@@ -86,7 +86,7 @@ function blocksOfRow(r) {
 /** key(출처 키 'article:<id>' 등)를 주면 자료 연결 엔진의 연결을 본문에 감싸 그린다(설계 6.2) — 엔진이 실패하면 연결 없이 */
 export async function renderRowBlocks(env, blocks, key = null) {
   const rctx = await loadRenderCtx(env.DB, blocks, (k) => mediaUrl(env, k));
-  if (key) await attachEngineLinks(env, rctx, key, (ids) => loadArticleRefs(env.DB, rctx, ids));
+  if (key) await attachEngineLinks(env, rctx, key, (kind, ids) => loadRefsOfKind(env.DB, rctx, kind, ids));
   return { html: renderBlocks(blocks, rctx), rctx };
 }
 async function routeContent(req, env, path, ctx) {

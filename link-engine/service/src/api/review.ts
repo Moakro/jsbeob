@@ -13,7 +13,7 @@ import { requireScope, type Auth } from "../auth.ts";
 import { HttpError, need, readJson } from "../http.ts";
 import { D1Stores, SHARED } from "../store/d1.ts";
 import type { UsageMeter } from "../usage.ts";
-import { rangeCovers } from "./read.ts";
+import { entityInfo, rangeCovers } from "./read.ts";
 
 /** 후보 절 본문을 이 글자 수 안으로(인용과 겹치는 문장 중심) */
 export const VERSE_MAX = 240;
@@ -23,7 +23,7 @@ export const CONTEXT_MAX = 360;
 interface Row {
   id: string; src_key: string; src_block: string; src_field: string; surface: string; occurrence: number; start_at: number | null; end_at: number | null;
   tgt_type: string; tgt_id: string; tgt_chapter: string | null; tgt_anchor: string; tgt_anchor_end: string; score: number | null;
-  evidence: string | null; ambiguity: string | null; status: string; mention_key: string; created_at: string; updated_at: string;
+  evidence: string | null; ambiguity: string | null; status: string; mention_key: string; created_at: string; updated_at: string; matcher: string;
 }
 
 interface Frag { block: string; field: string; text: string }
@@ -125,6 +125,9 @@ export function locusName(tgtId: string, work: WorkDef | undefined, chapterTitle
   return `${book} ${parts.map((p, i) => `${p.replace("-", "~")}${units[i + off]}`).join(" ")}`;
 }
 
+/** 장소·인물·용어 후보의 종류 이름(대기 목록 후보 줄) */
+const ENTITY_KIND: Record<string, string> = { place: "장소", person: "인물", term: "용어" };
+
 /** 링크의 src_field → 받아 둔 조각의 field(문단 종류 note·list 는 text 조각 안) */
 const fragField = (f: string) => (f === "quote" || f === "source" ? f : "text");
 
@@ -149,7 +152,7 @@ export async function reviewList(a: Auth, s: D1Stores, url: URL) {
 
   // 언급 limit 개(최근 것부터) → 그 언급의 행 전부
   let rows: Row[];
-  const cols = `id, src_key, src_block, src_field, surface, occurrence, start_at, end_at, tgt_type, tgt_id, tgt_chapter, tgt_anchor, tgt_anchor_end, score, evidence, ambiguity, status, mention_key, created_at, updated_at`;
+  const cols = `id, matcher, src_key, src_block, src_field, surface, occurrence, start_at, end_at, tgt_type, tgt_id, tgt_chapter, tgt_anchor, tgt_anchor_end, score, evidence, ambiguity, status, mention_key, created_at, updated_at`;
   if (status === "pending") {
     ({ results: rows } = await s.db
       .prepare(
@@ -198,6 +201,8 @@ export async function reviewList(a: Auth, s: D1Stores, url: URL) {
   }
   const dict = await s.dictionary();
   const works = new Map(dict.works.map((w) => [w.work, w]));
+  // 장소·인물·용어 후보(P6) — 대상 이름과 종류
+  const ents = await entityInfo(s, rows.filter((r) => r.tgt_type === "entity").map((r) => r.tgt_id));
 
   // 언급별로 묶기
   const byMention = new Map<string, Row[]>();
@@ -215,6 +220,10 @@ export async function reviewList(a: Auth, s: D1Stores, url: URL) {
     const quote = r0.src_field === "source" ? (frags.find((f) => f.block === r0.src_block && f.field === "quote")?.text.trim() ?? null) : null;
     const compare = quote ?? context.text;
     const candidates = rs.map((r) => {
+      if (r.tgt_type === "entity") {
+        const en = ents.get(r.tgt_id);
+        return { id: r.id, type: r.tgt_type, target: r.tgt_id, name: en?.title ?? r.tgt_id, text: ENTITY_KIND[en?.kind ?? r.matcher] ?? "", score: r.score };
+      }
       const ev = parse<{ parsed?: { work?: string | null } }>(r.evidence, {});
       const chap = r.tgt_chapter || (r.tgt_type === "chapter" ? r.tgt_id : "");
       const list = loci.get(chap) ?? [];
@@ -246,6 +255,8 @@ export async function reviewList(a: Auth, s: D1Stores, url: URL) {
     });
     return {
       mention_key: r0.mention_key,
+      // 후보 종류가 섞이면(인물 화은당·건물 화은당) 종류 없이
+      matcher: rs.every((r) => r.matcher === r0.matcher) ? r0.matcher : null,
       src_key: r0.src_key,
       block: r0.src_block,
       field: r0.src_field,

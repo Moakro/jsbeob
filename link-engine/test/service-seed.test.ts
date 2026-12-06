@@ -2,11 +2,21 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { seedRows, seedSql } from "../service/src/seed.ts";
+import { entityRows, entitySeedSql, seedRows, seedSql } from "../service/src/seed.ts";
 
 test("0002_seed.sql = seedSql(SEED) (손으로 고치지 않음 — 다시 만들기: service/scripts/seed-sql.ts)", () => {
   const file = fs.readFileSync(new URL("../service/migrations/0002_seed.sql", import.meta.url), "utf8");
   assert.equal(file, seedSql());
+});
+
+test("0005_entities.sql = entitySeedSql(SHARED_ENTITIES) — 공용 장소·인물·용어 사전(P6)", () => {
+  const file = fs.readFileSync(new URL("../service/migrations/0005_entities.sql", import.meta.url), "utf8");
+  assert.equal(file, entitySeedSql());
+  const r = entityRows();
+  assert.equal(r.entities.length, 133);
+  assert.ok(r.aliases.every((a) => a.tenant === "shared" && a.target.startsWith(`shared:${a.kind}/`)));
+  assert.ok(r.aliases.some((a) => a.alias === "상제" && a.meta === '{"mode":"editor"}'), "일반 칭호는 위키 표시에서만");
+  assert.match(file, /first_mention_only/);
 });
 
 test("공용 작품은 shared, 60년사(scope=tenant)와 그 별칭은 jsbeob 전용", () => {

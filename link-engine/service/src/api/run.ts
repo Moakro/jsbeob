@@ -52,8 +52,9 @@ export async function run(req: Request, a: Auth, s: D1Stores, url: URL, meter: U
   const missing: string[] = [];
   let created = 0;
 
+  await s.prefetch(keys);
   for (const key of keys) {
-    const o = await processSource(s, key, { cfg, runId, dry, reason: reasons.get(key)?.reason, queuedAt: reasons.get(key)?.queuedAt });
+    const o = await processSource(s, key, { cfg, firstMentionOnly: a.config.first_mention_only !== false, runId, dry, reason: reasons.get(key)?.reason, queuedAt: reasons.get(key)?.queuedAt });
     addStats(stats, o);
     meter.add("chars_scanned", o.chars);
     if (o.missing) {
@@ -69,6 +70,7 @@ export async function run(req: Request, a: Auth, s: D1Stores, url: URL, meter: U
     out.push({
       src_key: key,
       mentions: r.mentions.length,
+      entities: r.entities,
       links: r.links,
       editor_checks: r.editorChecks.map((c) => ({ block: c.block, result: c.result, editor: c.editor })),
       plan: { insert: plan.insert.length, update: plan.update.length, remove: plan.remove.length, keep: plan.keep.length },

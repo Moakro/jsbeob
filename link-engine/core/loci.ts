@@ -3,7 +3,7 @@
 // 맞추기(resolver)는 locus 만 본다.
 
 import { normalize } from "./normalize.ts";
-import { KeywordScorer } from "./similarity.ts";
+import { grams, KeywordScorer } from "./similarity.ts";
 import type { Locus } from "./types.ts";
 import type { EditionDef, WorkDef } from "./works.ts";
 
@@ -98,6 +98,9 @@ export class EditionIndex {
   private normCache = new Map<Locus, string>();
   private hanjaCache = new Map<Locus, string>();
   private sentCache = new Map<Locus, string[]>();
+  private gramCache = new Map<Locus, Set<string>>();
+  private hanjaGramCache = new Map<Locus, Set<string>>();
+  private sentGramCache = new Map<Locus, Set<string>[]>();
   private scorer: KeywordScorer | null = null;
 
   constructor(work: WorkDef, edition: EditionDef, loci: Locus[]) {
@@ -150,6 +153,34 @@ export class EditionIndex {
     if (v === undefined) {
       v = l.sentences.map((s) => normalize(s.text, "hangul"));
       this.sentCache.set(l, v);
+    }
+    return v;
+  }
+
+  /** 절 글자의 3글자 조각 집합 — 덮음 비율을 잴 때마다 만들지 않게(같은 책을 인용한 출처가 많아도 한 번, P6 성능) */
+  grams(l: Locus): Set<string> {
+    let v = this.gramCache.get(l);
+    if (v === undefined) {
+      v = grams(this.text(l));
+      this.gramCache.set(l, v);
+    }
+    return v;
+  }
+
+  hanjaGrams(l: Locus): Set<string> {
+    let v = this.hanjaGramCache.get(l);
+    if (v === undefined) {
+      v = grams(this.hanja(l));
+      this.hanjaGramCache.set(l, v);
+    }
+    return v;
+  }
+
+  sentenceGrams(l: Locus): Set<string>[] {
+    let v = this.sentGramCache.get(l);
+    if (v === undefined) {
+      v = this.sentenceTexts(l).map((t) => grams(t));
+      this.sentGramCache.set(l, v);
     }
     return v;
   }

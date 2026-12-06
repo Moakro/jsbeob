@@ -3,7 +3,7 @@
 
 import { normalize, stripMarkup, toHalfWidth } from "./normalize.ts";
 
-function grams(t: string, k: number): Set<string> {
+export function grams(t: string, k = 3): Set<string> {
   const s = new Set<string>();
   for (let i = 0; i + k <= t.length; i++) s.add(t.slice(i, i + k));
   return s;
@@ -23,8 +23,8 @@ export function coveredMask(q: string, t: string | Set<string>, k = 3): boolean[
   return mask;
 }
 
-/** 덮음 비율(coverage) = 인용문 글자 중 대상과 k(기본 3)글자 이상 연속으로 겹치는 글자의 비율 */
-export function coverage(q: string, t: string, k = 3): number {
+/** 덮음 비율(coverage) = 인용문 글자 중 대상과 k(기본 3)글자 이상 연속으로 겹치는 글자의 비율. t 에 미리 만든 n-gram 집합을 줄 수 있다 */
+export function coverage(q: string, t: string | Set<string>, k = 3): number {
   if (!q) return 0;
   const m = coveredMask(q, t, k);
   let n = 0;
@@ -36,7 +36,7 @@ export function coverage(q: string, t: string, k = 3): number {
  * 인용문이 걸친 문장 고르기(4.3 '절 안 문장 고르기'): 가장 많이 겹치는 문장 = 시작,
  * 인용문의 의미 있는 몫(25%, 6~15글자)을 덮는 이웃 문장이 이어지면 끝 문장까지.
  */
-export function pickSentences(qNorm: string, sentences: string[], k = 3): { first: number; last: number } {
+export function pickSentences(qNorm: string, sentences: (string | Set<string>)[], k = 3): { first: number; last: number } {
   if (!sentences.length) return { first: -1, last: -1 };
   const shares = sentences.map((s) => {
     const m = coveredMask(qNorm, s, k);

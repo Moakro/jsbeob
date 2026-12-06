@@ -7,20 +7,46 @@ import { sourceLinks } from "./client";
 /** 화면에 감쌀 수 있는 연결: 엔진·사람 승인 연결(편집진 연결은 블록이 스스로 그린다), 서랍으로 열 장 글이 있는 것 */
 const DRAWABLE_FIELDS = new Set(["text", "list", "note", "source"]);
 
+/** 장소·인물·용어 연결(P6)의 대상 화면 키('place:<id>'·'point:<id>'·'article:<id>' — jsbeob 이 보낸 대상 id) */
+const entityPage = (l) => {
+  const e = l.target?.entity;
+  if (!e || e.tenant === "shared" || typeof e.id !== "string") return null;
+  const i = e.id.indexOf(":");
+  return i > 0 && ["place", "point", "article"].includes(e.id.slice(0, i)) ? e.id : null;
+};
+
+/** 이 연결이 여는 화면의 ctx.refs 키 */
+export const refKeyOf = (l) => (l.target?.type === "entity" ? entityPage(l) : `article:${l.target?.chapter}`);
+
+function drawable(l) {
+  if (l.target?.type === "entity") {
+    // 장소·인물·용어: 엔진·사람 연결(글 문단·절) + 편집진 위키 표시(절) — 화면 있는 jsbeob 대상만
+    return l.field === "text" && !!entityPage(l) && (l.origin !== "editor" || l.matcher === "wiki");
+  }
+  return l.origin !== "editor" && l.matcher === "cite" && !!l.target?.chapter && DRAWABLE_FIELDS.has(l.field);
+}
+
 /**
  * 출처 key 의 엔진 연결을 읽어 rctx.links(블록 id → 연결 목록)에 둔다.
- * loadRefs(ids) 는 장 글 id → ctx.refs 에 제목·주소·공개 여부를 채운다(인용 상자 출처와 같은 값).
+ * loadRefs(kind, ids) 는 대상 화면(장 글·소개 글·장소·지도 장소) → ctx.refs 에 제목·주소·공개 여부를 채운다(인용 상자 출처와 같은 값).
  */
 export async function attachEngineLinks(env, rctx, key, loadRefs) {
   const links = await sourceLinks(env, key);
   if (!links?.length) return rctx;
-  const use = links.filter((l) => l.origin !== "editor" && l.matcher === "cite" && l.target?.chapter && DRAWABLE_FIELDS.has(l.field));
+  const use = links.filter(drawable);
   if (!use.length) return rctx;
-  const need = [...new Set(use.map((l) => l.target.chapter))].filter((id) => !rctx.refs.has(`article:${id}`));
-  if (need.length) await loadRefs(need);
+  const need = new Map();
+  for (const l of use) {
+    const k = refKeyOf(l);
+    if (!k || rctx.refs.has(k)) continue;
+    const i = k.indexOf(":");
+    const kind = k.slice(0, i);
+    need.set(kind, [...new Set([...(need.get(kind) ?? []), k.slice(i + 1)])]);
+  }
+  for (const [kind, ids] of need) await loadRefs(kind, ids);
   const byBlock = new Map();
   for (const l of use) {
-    const r = rctx.refs.get(`article:${l.target.chapter}`);
+    const r = rctx.refs.get(refKeyOf(l));
     if (!r || !r.visible) continue;
     const list = byBlock.get(l.block) ?? [];
     list.push(l);
@@ -34,6 +60,12 @@ const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 /** 인용 상자 출처 링크와 같은 모양(blocks.ts renderBlocks quote 와 같은 속성) + 범위 끝 문장(data-drawer-anchor-end) */
 function openTag(l, r) {
+  if (l.target?.type === "entity") {
+    // 장소·인물·용어(P6): 대상 화면 카드 — 인용 상자 출처·참조 블록과 같은 서랍 링크
+    const k = refKeyOf(l);
+    const i = k.indexOf(":");
+    return `<a class="ref-drawer" href="${esc(r.href)}" data-drawer-kind="${esc(k.slice(0, i))}" data-drawer-id="${esc(k.slice(i + 1))}" data-ref-title="${esc(r.title)}" data-ref-label="${esc(r.kindLabel)}">`;
+  }
   const an = l.target.anchor || "";
   const end = l.target.anchor_end && l.target.anchor_end !== an ? l.target.anchor_end : "";
   return `<a class="ref-drawer" href="${esc(r.href)}${an ? `#${esc(encodeURIComponent(an))}` : ""}" data-drawer-kind="article" data-drawer-id="${esc(l.target.chapter)}"${
@@ -71,7 +103,7 @@ export function markLinks(text, links, fields, ctx, blocked = []) {
     const e = s + l.surface.length;
     if (blocked.some(([a, b]) => s < b && a < e)) continue;
     if (spans.some((x) => s < x.e && x.s < e)) continue;
-    const r = ctx.refs.get(`article:${l.target.chapter}`);
+    const r = ctx.refs.get(refKeyOf(l));
     if (!r || !r.visible) continue;
     spans.push({ s, e, tag: openTag(l, r) });
   }
@@ -101,3 +133,82 @@ export function restoreMarks(html, tags) {
 
 /** 감쌀 자리 표시를 뺀 글자(문단 모양 판정용) */
 export const unmarked = (t) => t.replace(/[-]|/g, "");
+
+// ── 경전 절 블록(P6) ──
+const WIKI_RE = /\[\[([^\]]+)\]\]/g;
+const shownOf = (inner) => (inner.includes("|") ? inner.split("|").pop() : inner).trim();
+const stripWikiLine = (t) => (t ?? "").replace(WIKI_RE, (_, inner) => shownOf(inner));
+
+/**
+ * 절 블록 줄들에 연결 자리를 표시한다(이스케이프 전). 엔진이 받은 글자(fragments.ts sourceFragments: 위키 표시를 걷어 낸 줄을 '\n' 으로 이음)에서
+ * 연결 글자를 찾아 줄·줄 안 자리로 옮긴다. 위키 표시 자리에 걸린 연결(편집진 위키 연결 등)은 그 표시를 통째로 서랍 링크로 바꾸고
+ * (span.wikiref 대신, 설계 3.7), 표시 밖 글자는 그 자리만 감싼다. 위키 표시와 일부만 겹치면 감싸지 않는다.
+ * 돌려준 줄마다 t 를 평소처럼(wikiText) 그린 뒤 restoreMarks(html, tags).
+ */
+export function markVerse(lines, links, ctx) {
+  const out = (lines ?? []).map((l) => ({ t: l.t ?? "", tags: [] }));
+  if (!links?.length) return out;
+  const info = [];
+  let joined = "";
+  (lines ?? []).forEach((l, i) => {
+    const raw = l.t ?? "";
+    const strip = stripWikiLine(raw);
+    if (!strip.trim()) return;
+    if (joined) joined += "\n";
+    const marks = [];
+    let s = 0;
+    let last = 0;
+    for (const m of raw.matchAll(WIKI_RE)) {
+      s += m.index - last;
+      const shown = shownOf(m[1]);
+      marks.push({ s, e: s + shown.length, rs: m.index, re: m.index + m[0].length, shown });
+      s += shown.length;
+      last = m.index + m[0].length;
+    }
+    info.push({ i, base: joined.length, len: strip.length, marks, raw });
+    joined += strip;
+  });
+  const edits = new Map();
+  for (const l of links) {
+    if (l.field !== "text" || !l.surface) continue;
+    const r = ctx.refs.get(refKeyOf(l));
+    if (!r || !r.visible) continue;
+    const at = locate(joined, l);
+    if (at < 0) continue;
+    const end = at + l.surface.length;
+    const li = info.find((x) => at >= x.base && end <= x.base + x.len);
+    if (!li) continue;
+    const s = at - li.base;
+    const e = end - li.base;
+    const wm = li.marks.find((m) => s < m.e && m.s < e);
+    let rs;
+    let re;
+    let inner;
+    if (wm) {
+      if (s < wm.s || e > wm.e) continue;
+      rs = wm.rs;
+      re = wm.re;
+      inner = wm.shown;
+    } else {
+      const shift = li.marks.filter((m) => m.e <= s).reduce((n, m) => n + (m.re - m.rs) - (m.e - m.s), 0);
+      rs = s + shift;
+      re = e + shift;
+      inner = li.raw.slice(rs, re);
+    }
+    const list = edits.get(li.i) ?? [];
+    if (list.some((x) => rs < x.re && x.rs < re)) continue;
+    list.push({ rs, re, inner, tag: openTag(l, r) });
+    edits.set(li.i, list);
+  }
+  for (const [i, list] of edits) {
+    list.sort((a, b) => b.rs - a.rs);
+    let t = out[i].t;
+    const tags = [];
+    for (const x of list) {
+      const k = tags.push(x.tag) - 1;
+      t = t.slice(0, x.rs) + OPEN + String.fromCharCode(IDX + k) + x.inner + CLOSE + t.slice(x.re);
+    }
+    out[i] = { t, tags };
+  }
+  return out;
+}

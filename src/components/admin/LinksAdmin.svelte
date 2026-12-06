@@ -31,7 +31,15 @@
     A6: "번호 불완전",
     A7: "편집 연결과 다름",
     A8: "본문 표기",
+    // 장소·인물·용어(설계 4.7, P6)
+    P1: "같은 이름 여럿",
+    P2: "짧은 이름",
+    P3: "동명 주의",
   };
+  /** 장소·인물·용어 꼬리표 앞에 붙는 종류 이름 */
+  const MATCHER: Record<string, string> = { place: "장소", person: "인물", term: "용어" };
+  const tagOf = (m: { matcher?: string; ambiguity: string | null }) =>
+    m.ambiguity && TAG[m.ambiguity] ? (m.matcher && MATCHER[m.matcher] ? `${MATCHER[m.matcher]} · ${TAG[m.ambiguity]}` : TAG[m.ambiguity]) : null;
 
   async function load() {
     loading = true;
@@ -109,8 +117,8 @@
           {#each g.mentions as m (m.mention_key)}
             {@const one = m.candidates.length === 1}
             <li>
-              {#if m.ambiguity && TAG[m.ambiguity]}
-                <div class="ra-top"><span class="kind">{TAG[m.ambiguity]}</span></div>
+              {#if tagOf(m)}
+                <div class="ra-top"><span class="kind">{tagOf(m)}</span></div>
               {/if}
               {#if m.quote}<p class="ex clamp">{m.quote}</p>{/if}
               <p class="ex">{m.context.slice(0, m.mark[0])}<mark>{m.context.slice(m.mark[0], m.mark[1])}</mark>{m.context.slice(m.mark[1])}</p>

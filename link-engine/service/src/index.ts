@@ -3,7 +3,7 @@
 // 심야 cron(scheduled, 02:00~04:40 KST 20분마다) = 실행기 runner.ts(P4, 설계 5.1·5.4).
 
 import { ENGINE_VERSION } from "../../core/config.ts";
-import { deleteSource, putChapter, putEditorLinks, putEntity, putSource } from "./api/ingest.ts";
+import { deleteEntity, deleteSource, putChapter, putEditorLinks, putEntities, putEntity, putSource } from "./api/ingest.ts";
 import { chapterAnnotations, locusBacklinks, resolve, sourceLinks, targetBacklinks } from "./api/read.ts";
 import { approve, reject, reviewCount, reviewList, stats } from "./api/review.ts";
 import { run } from "./api/run.ts";
@@ -33,6 +33,8 @@ const ROUTES: Route[] = [
   ["DELETE", new RegExp(`^/v1/sources/${SEG}$`), (c) => deleteSource(c.auth, c.s, c.p[0])],
   ["PUT", new RegExp(`^/v1/works/${SEG}/editions/${SEG}/chapters/${SEG}$`), (c) => putChapter(c.req, c.auth, c.s, c.p[0], c.p[1], c.p[2])],
   ["PUT", new RegExp(`^/v1/entities/${SEG}/${SEG}$`), (c) => putEntity(c.req, c.auth, c.s, c.p[0], c.p[1])],
+  ["DELETE", new RegExp(`^/v1/entities/${SEG}/${SEG}$`), (c) => deleteEntity(c.auth, c.s, c.p[0], c.p[1])],
+  ["PUT", /^\/v1\/entities$/, (c) => putEntities(c.req, c.auth, c.s)],
   ["POST", /^\/v1\/links\/editor$/, (c) => putEditorLinks(c.req, c.auth, c.s)],
   // 읽기
   ["GET", new RegExp(`^/v1/sources/${SEG}/links$`), (c) => sourceLinks(c.auth, c.s, c.p[0])],

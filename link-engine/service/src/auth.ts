@@ -18,6 +18,8 @@ export interface TenantConfig {
   judge?: Record<string, number>;
   /** public 조각의 auto·approved 연결을 다른 사용처의 공용 역링크에 내준다(2.6) */
   share_backlinks?: boolean;
+  /** 장소·인물·용어는 글마다 첫 언급만(4.7, 오너 결정 7). 기본 켬 — 모악로 도서 탭은 Zio·오너가 정한다 */
+  first_mention_only?: boolean;
 }
 
 export interface Auth extends Tenant {

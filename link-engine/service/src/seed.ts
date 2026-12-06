@@ -3,6 +3,8 @@
 //   다시 만들기: node --experimental-strip-types link-engine/service/scripts/seed-sql.ts
 // API 키는 시드에 넣지 않는다(scripts/key.mjs 로 만들어 따로 넣음).
 
+import { SHARED_ENTITIES } from "../../core/entity-seed.ts";
+import type { EntitySeed } from "../../core/entities.ts";
 import { SEED, type WorkDict } from "../../core/works.ts";
 
 /** 처음 사용처(2.5). 시험용 사용처는 시드에 넣지 않는다(시험이 로컬 D1 에만 만든다) */
@@ -80,5 +82,42 @@ export function seedSql(dict: WorkDict = SEED): string {
     out.push(`INSERT OR REPLACE INTO link_editions (tenant, work, edition, label, book_title, numbering_source) VALUES (${[e.tenant, e.work, e.edition, e.label, e.book_title, e.numbering_source].map(q).join(", ")});`);
   for (const a of r.aliases)
     out.push(`INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, qualifier, weight, meta, ord) VALUES (${[a.tenant, a.alias, a.kind, a.target, a.qualifier, a.weight, a.meta, a.ord].map(q).join(", ")});`);
+  return out.join("\n") + "\n";
+}
+
+// ── 공용 장소·인물·용어 사전(P6) → migrations/0005_entities.sql ──
+// 위키 표시 220종 분류안(core/entity-seed.ts) 을 공용(tenant='shared') 대상·별칭 행으로. jsbeob 사용처 설정에 first_mention_only 를 켠다.
+
+export function entityRows(seed: EntitySeed[] = SHARED_ENTITIES) {
+  const entities = seed.map((e) => {
+    const meta: Record<string, unknown> = {};
+    if (e.hanja) meta.hanja = e.hanja;
+    if (e.context?.length) meta.context = e.context;
+    if (e.year) meta.year = true;
+    if (e.moakro) meta.moakro = e.moakro;
+    if (e.marks) meta.marks = e.marks;
+    return { tenant: "shared", kind: e.kind, id: e.id, title: e.title, meta: Object.keys(meta).length ? JSON.stringify(meta) : null };
+  });
+  let ord = 0;
+  const aliases = seed.flatMap((e) =>
+    e.aliases.map(([alias, mode]) => ({ tenant: "shared", alias, kind: e.kind, target: `shared:${e.kind}/${e.id}`, weight: 1, meta: mode === "auto" ? null : JSON.stringify({ mode }), ord: ord++ })),
+  );
+  return { entities, aliases };
+}
+
+export function entitySeedSql(seed: EntitySeed[] = SHARED_ENTITIES): string {
+  const r = entityRows(seed);
+  const out = [
+    "-- P6(2026-12-06) 공용 장소·인물·용어 사전 — 자동 생성(link-engine/service/src/seed.ts entitySeedSql), 손으로 고치지 않는다.",
+    "-- 원본: 위키 표시 220종 분류안(오너 결정 2026-12-05 반영, core/entity-seed.ts). 사용처 대상(jsbeob 장소·인물)은 jsbeob 이 PUT /v1/entities 로 보낸다.",
+    "-- 여러 번 돌려도 같은 결과(공용 사전 행을 지우고 다시 넣음). 운영(--remote)은 오너 승인 뒤.",
+    "DELETE FROM link_aliases WHERE tenant = 'shared' AND kind <> 'work';",
+    "DELETE FROM link_entities WHERE tenant = 'shared';",
+  ];
+  for (const e of r.entities) out.push(`INSERT INTO link_entities (tenant, kind, id, title, meta) VALUES (${[e.tenant, e.kind, e.id, e.title, e.meta].map(q).join(", ")});`);
+  for (const a of r.aliases)
+    out.push(`INSERT OR REPLACE INTO link_aliases (tenant, alias, kind, target, weight, meta, ord) VALUES (${[a.tenant, a.alias, a.kind, a.target, a.weight, a.meta, a.ord].map(q).join(", ")});`);
+  out.push("-- 글마다 첫 언급만(설계 4.7, 오너 결정 7) — jsbeob 켬");
+  out.push(`UPDATE link_tenants SET config = json_set(CASE WHEN json_valid(config) THEN config ELSE '{}' END, '$.first_mention_only', json('true')) WHERE tenant = 'jsbeob';`);
   return out.join("\n") + "\n";
 }

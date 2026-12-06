@@ -67,11 +67,12 @@ function chapterCandidate(l: Locus, score: number, via: Candidate["via"]): Candi
 
 /** 문장 위치: 인용 상자는 인용문이 걸친 문장, 본문 표기는 절의 첫 문장(범위면 끝 절의 끝 문장까지) */
 function anchors(idx: EditionIndex, loci: Locus[], qNorm: string | null): [string, string] {
-  const sents = loci.flatMap((l) => l.sentences.map((s, i) => ({ anchor: s.anchor, norm: idx.sentenceTexts(l)[i] })));
+  const sents = loci.flatMap((l) => l.sentences.map((s, i) => ({ anchor: s.anchor, l, i })));
   const withAnchor = sents.filter((s) => s.anchor);
   if (!withAnchor.length) return ["", ""];
   if (qNorm) {
-    const { first, last } = pickSentences(qNorm, withAnchor.map((s) => s.norm));
+    // 문장 글자 조각 집합은 책 색인에 한 번만 만든다(P6 성능)
+    const { first, last } = pickSentences(qNorm, withAnchor.map((s) => idx.sentenceGrams(s.l)[s.i]));
     return [withAnchor[first].anchor, withAnchor[last].anchor];
   }
   return [withAnchor[0].anchor, loci.length > 1 ? withAnchor[withAnchor.length - 1].anchor : ""];
@@ -124,9 +125,10 @@ export function resolveCitation(m: Mention, dict: WorkDict, idx: EditionIndex | 
   const scorer = kws.length ? idx.keywordScorer() : null;
   const score = (loci: Locus[]): { s: number; matched: string[] } => {
     if (qNorm != null) {
-      const t = loci.map((l) => idx.text(l)).join("");
-      let s = coverage(qNorm, t);
-      if (qHanja) s = Math.max(s, coverage(qHanja, loci.map((l) => idx.hanja(l)).join("")));
+      // 절 하나면 책 색인에 둔 조각 집합으로(같은 책 전체 최근접에서 절마다 다시 만들지 않게)
+      const one = loci.length === 1 ? loci[0] : null;
+      let s = coverage(qNorm, one ? idx.grams(one) : loci.map((l) => idx.text(l)).join(""));
+      if (qHanja) s = Math.max(s, coverage(qHanja, one ? idx.hanjaGrams(one) : loci.map((l) => idx.hanja(l)).join("")));
       return { s, matched: [] };
     }
     if (scorer) {
@@ -173,16 +175,17 @@ export function resolveCitation(m: Mention, dict: WorkDict, idx: EditionIndex | 
   // 2) 같은 책 전체 최근접(4.3). 장 단위 책(절 없음)은 장끼리
   if (res.measure !== "none") {
     const pool = res.chapterLevel && work.numbering === "장" ? idx.chapters : idx.verses;
-    const scored: Scored[] = [];
-    for (const l of pool) {
+    // 점수만 먼저 재고, 문장 위치(앵커)는 위 5개에만 계산한다(P6 성능 — 전에는 점수 있는 절마다 계산)
+    const hits: { l: Locus; s: number; i: number }[] = [];
+    pool.forEach((l, i) => {
       const sc = score([l]);
-      if (sc.s <= 0) continue;
-      const cand =
-        l.level === "chapter" ? chapterCandidate(l, sc.s, "nearest") : verseCandidate([l], ...anchors(idx, [l], qNorm), sc.s, "nearest");
-      scored.push({ cand, score: sc.s });
-    }
-    scored.sort((a, b) => b.score - a.score);
-    res.ranking = scored.slice(0, 5);
+      if (sc.s > 0) hits.push({ l, s: sc.s, i });
+    });
+    hits.sort((a, b) => b.s - a.s || a.i - b.i);
+    res.ranking = hits.slice(0, 5).map(({ l, s }) => ({
+      cand: l.level === "chapter" ? chapterCandidate(l, s, "nearest") : verseCandidate([l], ...anchors(idx, [l], qNorm), s, "nearest"),
+      score: s,
+    }));
   }
   return res;
 }

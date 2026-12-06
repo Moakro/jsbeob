@@ -2,7 +2,6 @@
 // 엔진은 jsbeob DB 를 읽지 않으므로(2.4) 글자 조각·서재 장 본문·편집진 연결을 이 모양으로 만들어 보낸다.
 
 import { refsOf, stripWiki } from "../blocks";
-import { wikiTargetAllowed } from "./wiki-kinds";
 
 /** 서재 책(도서 글 제목) → 엔진 작품·판본(설계 2.3). 여기 없는 책은 엔진에 보내지 않는다.
  *  공용 작품은 엔진 키에 shared 권한이 있어야 들어간다(2.6). 증산법종교 60년사는 jsbeob 전용 작품(열린 질문 O6) */
@@ -95,29 +94,50 @@ export function blockEditorLinks(blocks) {
 }
 
 /**
- * 경전 본문 위키 표시 `[[대상]]`·`[[대상|별칭]]` → 편집진 연결(matcher 'wiki', 3.7).
- * 대상 이름이 사이트 대상 하나로 바로 풀리는 것만(names: 이름 → [{kind, id}] 우선순위 순). 안 풀리는 것은 보내지 않는다(화면도 지금처럼 글자만).
- * surface = 화면 글자(별칭), occurrence = 그 절 블록 글자(sourceFragments 와 같은 글자)에서 몇 번째
+ * 경전 본문 위키 표시 `[[대상]]`·`[[대상|화면 이름]]` → 편집진 연결(matcher 'wiki', 설계 3.7, P6).
+ * 표시마다 하나씩, 대상은 이름 그대로('wiki:<대상>') 보내고 엔진이 사전으로 푼다 — 화면 있는 대상(장소·인물 소개 글)이면 approved,
+ * 없으면 unresolved(화면에 안 나옴). 위키 대상 이름은 공용 분류(220종)의 이름이라 엔진이 같은 종류 대상으로만 잇는다(인물 화은당 ≠ 건물 화은당).
+ * surface = 화면 글자, start·end·occurrence = 그 절 블록 글자(sourceFragments 와 같은 글자 — 표시를 걷어 낸 줄을 '\n' 으로 이음)에서의 자리.
+ * `[[[시천주]]]` 꼴 표시 오류는 '[' 를 떼고 읽는다(본문은 고치지 않음).
  */
-export function wikiEditorLinks(blocks, names) {
+export function wikiEditorLinks(blocks) {
   const out = [];
   for (const b of blocks) {
     if (b.type !== "verse") continue;
-    const seen = new Map();
+    let joined = "";
+    const marks = [];
     for (const l of b.lines ?? []) {
-      for (const m of (l.t ?? "").matchAll(/\[\[([^\]]+)\]\]/g)) {
+      const raw = l.t ?? "";
+      if (!stripWiki(raw).trim()) continue;
+      if (joined) joined += "\n";
+      let last = 0;
+      for (const m of raw.matchAll(/\[\[([^\]]+)\]\]/g)) {
+        joined += raw.slice(last, m.index);
         const parts = m[1].split("|");
-        const target = parts[0].trim();
-        const surface = parts[parts.length - 1].trim();
-        if (!surface) continue;
-        const n = (seen.get(surface) ?? 0) + 1;
-        seen.set(surface, n);
-        // 후보(장소 > 지도 장소 > 소개 글) 중 대상 분류에 맞는 첫 것 — 인물 대상은 장소로 잇지 않음(wiki-kinds.ts)
-        const cands = names.get(target);
-        const hit = (Array.isArray(cands) ? cands : cands ? [cands] : []).find((c) => wikiTargetAllowed(target, c.kind));
-        if (!hit) continue;
-        out.push({ matcher: "wiki", block: b.id, field: "text", surface, occurrence: n, ...editorTarget(hit.kind, hit.id, null) });
+        const shown = parts[parts.length - 1].trim();
+        const lead = /^\[*/.exec(shown)[0].length;
+        const surface = shown.slice(lead).replace(/\]+$/, "").trim();
+        const target = parts[0].trim().replace(/^\[+|\]+$/g, "").trim();
+        if (surface && target) marks.push({ surface, target, start: joined.length + lead });
+        joined += shown;
+        last = m.index + m[0].length;
       }
+      joined += raw.slice(last);
+    }
+    for (const mk of marks) {
+      let n = 0;
+      for (let at = joined.indexOf(mk.surface); at >= 0 && at <= mk.start; at = joined.indexOf(mk.surface, at + 1)) n++;
+      out.push({
+        matcher: "wiki",
+        block: b.id,
+        field: "text",
+        surface: mk.surface,
+        occurrence: Math.max(1, n),
+        start: mk.start,
+        end: mk.start + mk.surface.length,
+        tgt_type: "entity",
+        tgt_id: `wiki:${mk.target}`
+      });
     }
   }
   return out;
