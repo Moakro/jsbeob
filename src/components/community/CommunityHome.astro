@@ -80,7 +80,7 @@ const startTab = newsOpenId ? "news" : "feed";
         </button>
       </h2>
       {photos.length ? (
-        <ul class="grid">
+        <ul class="grid hairline">
           {" "}
           {photos.map((f) => (
             <li>
@@ -335,7 +335,6 @@ const startTab = newsOpenId ? "news" : "feed";
     padding: 0;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 1px;
   }
   .grid button {
     position: relative;

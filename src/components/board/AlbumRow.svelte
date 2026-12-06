@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 앨범 가로 줄 하나 = 피드 하나 — 제목·날짜 한 줄 + 그 피드 사진을 한 줄 가로 스크롤(정사각형, 사이 1px, 줄 폭에 약 3장 반).
+  // 앨범 가로 줄 하나 = 피드 하나 — 제목·날짜 한 줄 + 그 피드 사진을 한 줄 가로 스크롤(정사각형, 사이 화면 픽셀 1개 머리카락 선(공용 .hairline), 줄 폭에 약 3장 반).
   // 사진이 줄 폭을 넘을 때만 양 끝에 ‹ ›(ImageViewer 와 같은 NavArrow) — 처음이면 ‹, 끝이면 › 를 숨기고, 누르면 한 화면 분량을 부드럽게 넘긴다.
   // 사진을 누르면 사진 크게 보기(ImageViewer 앨범 모드)로 그 사진부터, 같은 피드 안에서 넘긴다 (2026-12-06 오너)
   import { fmtPostDate } from "../../lib/api";
@@ -29,8 +29,8 @@
   function page(d: number) {
     if (!track) return;
     const first = track.firstElementChild as HTMLElement | null;
-    const cell = (first?.getBoundingClientRect().width ?? track.clientWidth) + 1;
-    const n = Math.max(1, Math.floor((track.clientWidth + 1) / cell));
+    const cell = first?.getBoundingClientRect().width || track.clientWidth;
+    const n = Math.max(1, Math.floor(track.clientWidth / cell));
     const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     track.scrollBy({ left: d * n * cell, behavior: smooth ? "smooth" : "auto" });
   }
@@ -42,7 +42,7 @@
     <span>{fmtPostDate(feed.date)}</span>
   </h3>
   <div class="ar-row">
-    <ul class="ar-track" bind:this={track} onscroll={sync}>
+    <ul class="ar-track hairline" bind:this={track} onscroll={sync}>
       {#each feed.images as im, i (i)}
         <li>
           <button type="button" aria-label="사진 크게 보기" onclick={() => openAlbumPhoto(feed, i)}>
@@ -80,7 +80,7 @@
     font-weight: 400;
     color: var(--color-muted);
   }
-  /* 줄 폭의 기준 — 사진 칸 = (줄 폭 − 사이 1px × 3) ÷ 3.5 : 휴대폰·PC 모두 줄에 3장 반이 보인다 */
+  /* 줄 폭의 기준 — 사진 칸 = 줄 폭 ÷ 3.5 (사이 선은 자리를 차지하지 않음) : 휴대폰·PC 모두 줄에 3장 반이 보인다 */
   .ar-row {
     position: relative;
     container-type: inline-size;
@@ -90,13 +90,12 @@
     margin: 0;
     padding: 0;
     display: flex;
-    gap: 1px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
   }
   .ar-track li {
     flex: none;
-    width: calc((100cqw - 3px) / 3.5);
+    width: calc(100cqw / 3.5);
   }
   .ar-track button {
     display: block;
