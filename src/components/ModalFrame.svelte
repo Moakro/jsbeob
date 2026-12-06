@@ -4,6 +4,21 @@
   function syncScrollLock() {
     document.body.style.overflow = stack.length ? "hidden" : "";
   }
+  /** ModalFrame 을 쓰지 않는 모달(사진 크게 보기 ImageViewer)도 같은 스택에 올린다 — 스크롤 잠금·맨 위만 Esc.
+   *  돌려주는 isTop() 으로 Esc 를 받을지 고르고, release() 로 내린다. */
+  export function holdModal() {
+    const id = Symbol("modal");
+    stack.push(id);
+    syncScrollLock();
+    return {
+      isTop: () => stack[stack.length - 1] === id,
+      release() {
+        const i = stack.indexOf(id);
+        if (i >= 0) stack.splice(i, 1);
+        syncScrollLock();
+      },
+    };
+  }
 </script>
 
 <script lang="ts">
