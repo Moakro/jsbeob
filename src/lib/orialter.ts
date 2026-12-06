@@ -2,8 +2,8 @@
 import { parseYouTube } from "./blocks";
 
 export const ORIALTER_BOARD = "orialter";
-/** 글 하나에 붙이는 사진 수 */
-export const MAX_PHOTOS = 6;
+/** 글 하나에 붙이는 사진 수 (2026-12-06 오너: 6 → 9) */
+export const MAX_PHOTOS = 9;
 /** 사진 고르기 창 형식 — HEIC 는 브라우저가 열 수 있으면 WebP 로 바꿔 올리고, 못 열면 안내한다(decodeImage) */
 export const PHOTO_ACCEPT = "image/*,.heic,.heif";
 
