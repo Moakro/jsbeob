@@ -3,8 +3,11 @@
   // 복원(2026-11-01): 배포본 클라이언트(_astro/ImageViewer.*.js) 기준.
   // 도생광장 사진 앨범(최근 사진 상자·앨범 목록·휴대폰 앨범 탭)도 이 뷰어로 원본 사진을 연다 — IMAGE_VIEW_EVENT (2026-12-06 오너).
   //  앨범 모드(album, 2026-12-06 오너 '세로 쌓기'): 같은 어두운 전체 화면에 그 피드 사진들을 원본으로 위에서부터 세로로 쌓는다.
-  //  맨 위에 피드 제목·날짜 한 줄, 사진 사이 1px(앨범 줄과 같은 값), 누른 사진이 화면 위쪽에 오게 스크롤된 채 열린다.
-  //  사진은 화면 폭에 맞추고 PC 는 가운데 한 줄(최대 720px). 닫기 X 는 화면에 고정. ‹ ›·순번·키보드 ←/→·출처 단추는 없고,
+  //  사진 사이 1px(앨범 줄과 같은 값), 누른 사진이 화면 위쪽에 오게 스크롤된 채 열린다.
+  //  사진은 원본 크기와 상관없이 화면 폭에 맞추고 PC 는 가운데 한 줄(최대 720px). 닫기 X 는 위에 고정.
+  //  피드 제목·날짜는 화면 하단에 고정한 반투명 바(2026-12-06 오너) — 높이는 고정하지 않고 긴 제목은 줄바꿈, 날짜는 제목 오른쪽.
+  //  사진 위에 겹치고, 사진 열 끝에 바의 실제 높이만큼 어두운 자리(.iv-end)를 둬 스크롤 끝에서 마지막 사진 아래끝이 바 바로 위에 온다
+  //  (그 자리는 바가 덮어 여백으로 안 보이고, 불투명이라 뒤 화면이 바 너머로 비치지 않음). ‹ ›·순번·키보드 ←/→·출처 단추는 없고,
   //  닫기 단추로 focus 를 옮기지 않으며 주소·history 는 건드리지 않는다. 안의 스크롤만 움직이고 뒤 화면은 잠근다(holdModal).
   import { onMount, tick } from "svelte";
   import { confirmNavigate } from "../lib/confirm";
@@ -31,6 +34,8 @@
   /** 앨범 모드의 세로 스크롤 틀 — 연 직후 누른 사진으로 맞추고, 위쪽 사진이 늦게 크기를 알리면 사용자가 움직이기 전까지 다시 맞춘다 */
   let scroller = $state<HTMLDivElement | null>(null);
   let moved = false;
+  /** 하단 고정 제목 바의 실제 높이(글자 양에 따라 바뀜, bind:offsetHeight) — 사진 열 끝에 같은 만큼 자리를 둬 마지막 사진이 바에 가리지 않게 */
+  let barH = $state(0);
   function align() {
     if (!scroller || moved) return;
     const el = scroller.querySelector<HTMLElement>(`[data-i="${index}"]`);
@@ -117,12 +122,6 @@
       ontouchstart={() => (moved = true)}
     >
       <div class="iv-col">
-        {#if album.title || album.date}
-          <p class="iv-head">
-            <strong>{album.title}</strong>
-            {#if album.date}<span>{fmtPostDate(album.date)}</span>{/if}
-          </p>
-        {/if}
         {#each data.images as im, i (i)}
           <img
             data-i={i}
@@ -133,8 +132,15 @@
             onload={i < index ? align : undefined}
           />
         {/each}
+        {#if barH}<div class="iv-end" style:height="{barH}px" aria-hidden="true"></div>{/if}
       </div>
     </div>
+    {#if album.title || album.date}
+      <p class="iv-head" bind:offsetHeight={barH}>
+        <strong>{album.title}</strong>
+        {#if album.date}<span>{fmtPostDate(album.date)}</span>{/if}
+      </p>
+    {/if}
     <button type="button" class="iv-x iv-x-fix" aria-label="닫기" onclick={close}>✕</button>
   </div>
 {:else if data && current}
@@ -247,27 +253,37 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  /* flex 세로 줄 — grid 의 auto 칸은 긴 내용이 칸을 화면 밖으로 넓힐 수 있어 쓰지 않는다 */
   .iv-col {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 1px;
     width: min(720px, 100%);
     margin: 0 auto;
     color: #f4ede2;
   }
+  /* 제목·날짜 — 화면 하단 고정 반투명 바(PC 는 사진 열 폭) */
   .iv-head {
+    position: fixed;
+    z-index: 1;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: min(720px, 100%);
+    margin: 0 auto;
+    box-sizing: border-box;
     display: flex;
     align-items: baseline;
     gap: 10px;
-    margin: 0;
-    padding: 14px 60px 10px 16px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
     line-height: 1.4;
+    background: #000000a6;
+    color: #fff;
   }
   .iv-head strong {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     font-weight: 600;
   }
   .iv-head span {
@@ -278,7 +294,14 @@
   .iv-col img {
     display: block;
     width: 100%;
+    max-width: 100%;
     height: auto;
+  }
+  /* 하단 바 밑자리 — 바의 실제 높이(barH), 사진 사이 1px 를 지워 마지막 사진에 바로 붙인다 */
+  .iv-end {
+    flex: none;
+    margin-top: -1px;
+    background: #000;
   }
   /* 닫기 — 화면에 고정(사진 위에서도 보이게 어두운 원) */
   .iv-x-fix {
