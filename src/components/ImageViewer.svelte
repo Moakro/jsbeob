@@ -3,7 +3,7 @@
   // 복원(2026-11-01): 배포본 클라이언트(_astro/ImageViewer.*.js) 기준.
   // 도생광장 사진 앨범(최근 사진 상자·앨범 목록·휴대폰 앨범 탭)도 이 뷰어로 원본 사진을 연다 — IMAGE_VIEW_EVENT (2026-12-06 오너).
   //  앨범 모드(album, 2026-12-06 오너 '세로 쌓기'): 같은 어두운 전체 화면에 그 피드 사진들을 원본으로 위에서부터 세로로 쌓는다.
-  //  사진 사이 1px(앨범 줄과 같은 값), 누른 사진이 화면 위쪽에 오게 스크롤된 채 열린다.
+  //  사진 사이는 화면 픽셀 1개(2026-12-06 오너 '사진 간격 1px' — CSS 1px 은 휴대폰 배율 2.8 에서 3픽셀 띠), 누른 사진이 화면 위쪽에 오게 스크롤된 채 열린다.
   //  사진은 원본 크기와 상관없이 화면 폭에 맞추고 PC 는 가운데 한 줄(최대 720px). 닫기 X 는 위에 고정.
   //  피드 제목·날짜는 화면 하단에 고정한 반투명 바(2026-12-06 오너) — 높이는 고정하지 않고 긴 제목은 줄바꿈, 날짜는 제목 오른쪽.
   //  사진 위에 겹치고, 사진 열 끝에 바의 실제 높이만큼 어두운 자리(.iv-end)를 둬 스크롤 끝에서 마지막 사진 아래끝이 바 바로 위에 온다
@@ -36,6 +36,13 @@
   let moved = false;
   /** 하단 고정 제목 바의 실제 높이(글자 양에 따라 바뀜, bind:offsetHeight) — 사진 열 끝에 같은 만큼 자리를 둬 마지막 사진이 바에 가리지 않게 */
   let barH = $state(0);
+  /** 사진 사이 선 굵기(CSS px) = 화면 픽셀 1개. 레이아웃은 1/64 px 단위라 1/배율을 그 단위로 올린다(내림하면 1픽셀보다
+   *  얇아져 경계에 따라 선이 사라짐). PC 확대·축소는 resize 때 다시 잰다.
+   *  - 사진 사이를 gap 으로 비우면 안 된다: 사진은 위·아래 끝을 따로 화면 픽셀에 맞춰 그려 1픽셀 틈을 덮어 버린다(배율 3·2.625 에서 선이 사라짐).
+   *    그래서 사진은 틈 없이 붙이고, 그 경계 위에 선(.iv-sep)을 따로 그린다 — 높이 ≈1픽셀 상자는 항상 화면 픽셀 1개로 그려진다.
+   *  - border 굵기는 Chrome 이 1 CSS px 밑으로 내려가지 않아 쓸 수 없다(0.25px → 1px, Chrome 158 확인) */
+  let hair = $state(1);
+  const measureHair = () => (hair = Math.ceil(64 / (window.devicePixelRatio || 1)) / 64);
   function align() {
     if (!scroller || moved) return;
     const el = scroller.querySelector<HTMLElement>(`[data-i="${index}"]`);
@@ -86,6 +93,7 @@
       opener = null;
       index = Math.min(Math.max(0, d.index ?? 0), d.images.length - 1);
       data = { images: d.images, album: { title: d.title ?? "", date: d.date ?? "" } };
+      measureHair();
       moved = false;
       tick().then(align);
     };
@@ -102,8 +110,10 @@
     document.addEventListener("click", onClick);
     document.addEventListener("keydown", onKey);
     window.addEventListener(IMAGE_VIEW_EVENT, onView);
+    window.addEventListener("resize", measureHair);
     return () => {
       window.removeEventListener(IMAGE_VIEW_EVENT, onView);
+      window.removeEventListener("resize", measureHair);
       document.removeEventListener("click", onClick);
       document.removeEventListener("keydown", onKey);
     };
@@ -121,8 +131,9 @@
       onwheel={() => (moved = true)}
       ontouchstart={() => (moved = true)}
     >
-      <div class="iv-col">
+      <div class="iv-col" style:--iv-hair="{hair}px">
         {#each data.images as im, i (i)}
+          {#if i}<span class="iv-sep" aria-hidden="true"></span>{/if}
           <img
             data-i={i}
             src={im.url}
@@ -257,7 +268,6 @@
   .iv-col {
     display: flex;
     flex-direction: column;
-    gap: 1px;
     width: min(720px, 100%);
     margin: 0 auto;
     color: #f4ede2;
@@ -297,10 +307,25 @@
     max-width: 100%;
     height: auto;
   }
-  /* 하단 바 밑자리 — 바의 실제 높이(barH), 사진 사이 1px 를 지워 마지막 사진에 바로 붙인다 */
+  /* 사진 사이 선 — 자리를 차지하지 않고(높이 0) 아래 사진 위끝에 화면 픽셀 1개 굵기로 겹쳐 그린다 */
+  .iv-sep {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    height: 0;
+  }
+  .iv-sep::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: var(--iv-hair, 1px);
+    background: #0c0908;
+  }
+  /* 하단 바 밑자리 — 바의 실제 높이(barH), 마지막 사진에 바로 붙인다 */
   .iv-end {
     flex: none;
-    margin-top: -1px;
     background: #000;
   }
   /* 닫기 — 화면에 고정(사진 위에서도 보이게 어두운 원) */
