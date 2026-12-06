@@ -660,16 +660,21 @@
         {/if}
       {/if}
       {#if photos.length}
+        {@const shown = Math.min(photos.length, MAX_PHOTOS)}
+        <!-- 장수별 배치(2026-12-06 오너): 아래는 3장 줄, 남는 칸은 위쪽 2장 줄로 —
+             1 크게 · 2 · 3 · 4 = 2+2 · 5 = 2+3 · 6 = 3+3 · 7 = 2+2+3 · 8 = 2+3+3 · 9 = 3+3+3.
+             표시 한도는 MAX_PHOTOS, 넘치면 마지막 칸에 +N -->
+        {@const wide = shown === 1 ? 0 : [0, 4, 2][shown % 3]}
         <a
-          class={`photos n${Math.min(photos.length, 4)}`}
+          class={`photos n${shown}`}
           href={postHref(BOARD, p.id)}
           aria-label={photos.some((m) => m.video)
             ? `영상·사진 ${photos.length}개`
             : `사진 ${photos.length}장`}
           onclick={(e) => openFromLink(e, p.id)}
         >
-          {#each photos.slice(0, 4) as a, i}
-            <span class="ph" class:video={a.video}>
+          {#each photos.slice(0, shown) as a, i}
+            <span class="ph" class:video={a.video} class:wide={i < wide}>
               <!-- 첫 화면에 보이는 앞쪽 두 글의 사진은 바로 받는다(LCP) — 나머지는 내려갈 때 (2026-12-01 속도 개선) -->
               <img
                 src={a.url}
@@ -682,7 +687,8 @@
                   ><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"></path></svg></span
                 >
               {/if}
-              {#if i === 3 && photos.length > 4}<span class="plus">+{photos.length - 4}</span>{/if}
+              {#if i === shown - 1 && photos.length > shown}<span class="plus">+{photos.length - shown}</span
+                >{/if}
             </span>
           {/each}
         </a>
@@ -1229,29 +1235,26 @@
     color: var(--color-secondary);
     font-size: 0.85rem;
   }
+  /* 6칸 격자에 칸마다 폭(span)을 줘서 장수별 배치를 만든다 — 2장 줄(.wide) = 3+3, 3장 줄 = 2+2+2. 칸은 정사각형(지금까지와 같은 규칙) */
   .photos {
     display: grid;
-    gap: 2px;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 1px;
     margin-top: 12px;
     background: var(--color-surface-2);
   }
-  .photos.n2 {
-    grid-template-columns: 1fr 1fr;
-  }
-  .photos.n3 {
-    grid-template-columns: 2fr 1fr;
-    grid-template-rows: 1fr 1fr;
-  }
-  .photos.n3 .ph:first-child {
-    grid-row: span 2;
-  }
-  .photos.n4 {
-    grid-template-columns: 1fr 1fr;
+  .photos.n1 {
+    grid-template-columns: 1fr;
   }
   .ph {
     position: relative;
     display: block;
     min-width: 0;
+    grid-column: span 2;
+    aspect-ratio: 1;
+  }
+  .ph.wide {
+    grid-column: span 3;
   }
   .ph img {
     display: block;
@@ -1259,15 +1262,15 @@
     height: 100%;
     object-fit: cover;
   }
+  .photos.n1 .ph {
+    grid-column: auto;
+    aspect-ratio: auto;
+  }
   .photos.n1 img {
     height: auto;
     max-height: 640px;
     object-fit: contain;
     margin-inline: auto;
-  }
-  .photos.n2 .ph,
-  .photos.n4 .ph {
-    aspect-ratio: 1;
   }
   .photos.n1 .ph.video {
     aspect-ratio: 16 / 9;
@@ -1276,9 +1279,6 @@
     height: 100%;
     max-height: none;
     object-fit: cover;
-  }
-  .photos.n3 {
-    aspect-ratio: 3 / 2;
   }
   .plus {
     position: absolute;
