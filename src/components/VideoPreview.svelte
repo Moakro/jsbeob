@@ -2,14 +2,18 @@
   // 영상 미리보기 모달 — 페이지 어디서든 [data-video-id] 요소를 누르면 유튜브 영상을 바로 띄운다.
   // 복원(2026-11-01): 배포본 클라이언트(_astro/VideoPreview.*.js) 기준.
   import { onMount, tick } from "svelte";
+  import { holdModal } from "./ModalFrame.svelte";
 
   let video = $state<{ id: string; title: string; date: string } | null>(null);
   let closeBtn = $state<HTMLButtonElement | null>(null);
   let opener: HTMLElement | null = null;
+  // 모달 스택에 올린다 — 도생광장 글 창(ModalFrame) 위에서 열면 Esc 는 이 모달만 닫는다 (2026-12-06)
+  let hold: ReturnType<typeof holdModal> | null = null;
 
   async function openVideo(id: string, title: string, date: string, from: HTMLElement) {
     opener = from;
     video = { id, title, date };
+    hold ??= holdModal();
     document.documentElement.style.overflow = "hidden";
     await tick();
     closeBtn?.focus();
@@ -18,6 +22,8 @@
   function close() {
     if (!video) return;
     video = null;
+    hold?.release();
+    hold = null;
     document.documentElement.style.overflow = "";
     opener?.focus();
   }
@@ -32,8 +38,10 @@
       openVideo(id, el.dataset.videoTitle ?? "", el.dataset.videoDate ?? "", el);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && video) {
+      if (e.key === "Escape" && video && hold?.isTop()) {
         e.preventDefault();
+        // 아래 글 창(ModalFrame, window 에서 받음)까지 닫히지 않게 — 닫고 나면 그 창이 맨 위가 되므로
+        e.stopPropagation();
         close();
       }
     };

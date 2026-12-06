@@ -8,6 +8,7 @@
   import { api, fmtPeriodFull, fmtPostDate, NEWS_OPEN_EVENT, postHref, type BoardConfig, type MeUser, type PostDetail } from "../../lib/api";
   import { confirmDialog } from "../../lib/confirm";
   import ModalFrame from "../ModalFrame.svelte";
+  import { videoThumbs } from "../../lib/video-thumb";
   import ShareButton from "../ShareButton.svelte";
   import NewsList, { type NewsTab } from "./NewsList.svelte";
   import PublishToggle from "./PublishToggle.svelte";
@@ -187,7 +188,7 @@
               >{/if}
           </p>
           <PublishToggle {post} {me} onchange={(h) => post && (post = { ...post, is_hidden: h, is_pending: false })} />
-          <div class="body" class:plain-one={plainOne}>{@html firstEager(post.body_html)}</div>
+          <div class="body" class:plain-one={plainOne}>{@html videoThumbs(firstEager(post.body_html))}</div>
         </article>
       {/if}
     {/if}
