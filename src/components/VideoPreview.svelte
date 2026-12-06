@@ -9,6 +9,60 @@
   let opener: HTMLElement | null = null;
   // 모달 스택에 올린다 — 도생광장 글 창(ModalFrame) 위에서 열면 Esc 는 이 모달만 닫는다 (2026-12-06)
   let hold: ReturnType<typeof holdModal> | null = null;
+  let frameEl = $state<HTMLIFrameElement | null>(null);
+
+  // 유튜브 자막(CC) 기본 끄기 (2026-12-06 오너) — 채널·시청자 설정으로 켜져 나오는 자막은 주소 매개변수
+  // (cc_load_policy=0)만으로는 안 꺼질 때가 있어, IFrame Player API 로 처음 재생될 때 자막 모듈을 한 번 내린다.
+  // 그 뒤 보는 사람이 플레이어의 자막 버튼으로 켜는 것은 그대로 된다.
+  type YTPlayer = { unloadModule(m: string): void; setOption(m: string, k: string, v: unknown): void };
+  type YTNs = { Player: new (el: HTMLIFrameElement, o: object) => YTPlayer; PlayerState: { PLAYING: number } };
+  let ytApi: Promise<YTNs> | null = null;
+  function loadYT(): Promise<YTNs> {
+    const w = window as unknown as { YT?: YTNs; onYouTubeIframeAPIReady?: () => void };
+    if (w.YT?.Player) return Promise.resolve(w.YT);
+    ytApi ??= new Promise((resolve, reject) => {
+      const prev = w.onYouTubeIframeAPIReady;
+      w.onYouTubeIframeAPIReady = () => {
+        prev?.();
+        resolve(w.YT!);
+      };
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      s.async = true;
+      s.onerror = () => {
+        ytApi = null;
+        reject(new Error("iframe_api"));
+      };
+      document.head.append(s);
+    });
+    return ytApi;
+  }
+  async function captionsOff(frame: HTMLIFrameElement) {
+    let YT: YTNs;
+    try {
+      YT = await loadYT();
+    } catch {
+      return; // API 를 못 받아도 영상은 그대로 나온다
+    }
+    if (frameEl !== frame) return; // 그 사이 닫았거나 다른 영상
+    let done = false;
+    const off = (p: YTPlayer) => {
+      try {
+        p.unloadModule("captions");
+        p.setOption("captions", "track", {});
+      } catch {}
+    };
+    new YT.Player(frame, {
+      events: {
+        onReady: (e: { target: YTPlayer }) => off(e.target),
+        onStateChange: (e: { target: YTPlayer; data: number }) => {
+          if (done || e.data !== YT.PlayerState.PLAYING) return;
+          done = true;
+          off(e.target);
+        },
+      },
+    });
+  }
 
   async function openVideo(id: string, title: string, date: string, from: HTMLElement) {
     opener = from;
@@ -17,6 +71,7 @@
     document.documentElement.style.overflow = "hidden";
     await tick();
     closeBtn?.focus();
+    if (frameEl) captionsOff(frameEl);
   }
 
   function close() {
@@ -61,7 +116,8 @@
     <div class="vp-box">
       <div class="vp-frame">
         <iframe
-          src={`https://www.youtube.com/embed/${video.id}?autoplay=1&rel=0&playsinline=1`}
+          bind:this={frameEl}
+          src={`https://www.youtube.com/embed/${video.id}?autoplay=1&rel=0&playsinline=1&cc_load_policy=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`}
           title={video.title}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           allowfullscreen
@@ -218,12 +274,51 @@
     outline: 2px solid #f5c84c;
     outline-offset: 3px;
   }
+  /* 휴대폰 세로 — 영상은 화면 폭 끝까지(좌우 여백 0), 제목·버튼 줄만 12px 안쪽 (2026-12-06 오너) */
   @media (max-width: 760px) {
     .vp {
-      padding: 12px 12px 110px;
+      padding: 12px 0 110px;
     }
     .vp-box {
       width: 100%;
+    }
+    .vp-frame {
+      border-radius: 0;
+    }
+    .vp-info {
+      padding: 0 12px;
+    }
+  }
+  /* 휴대폰 가로 — 16:9 를 지키며 화면에 들어가는 최대 크기. 제목·버튼 줄은 숨기고
+     닫기는 오른쪽 구석(영상 밖)에. 오른쪽에 닫기 자리(56px)만 남기고 그 안에서 가운데 정렬 */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .vp {
+      place-items: center;
+      padding: 0 calc(56px + env(safe-area-inset-right)) 0 env(safe-area-inset-left);
+      background: #000;
+    }
+    .vp-dim {
+      background: #000;
+    }
+    .vp-box {
+      width: min(100%, 100dvh * 16 / 9);
+      min-width: 0;
+    }
+    .vp-frame {
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .vp-info {
+      display: none;
+    }
+    .vp-close {
+      left: auto;
+      right: calc(4px + env(safe-area-inset-right));
+      top: 8px;
+      bottom: auto;
+      transform: none;
+      width: 48px;
+      height: 48px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
