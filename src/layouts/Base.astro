@@ -45,6 +45,17 @@ const FONT_CSS =
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <script is:inline>
+      // 사진 사이 머리카락 선(.hairline, global.css) 굵기 = 화면 픽셀 1개. 1/배율 에 1/256 을 더해 둔다 — 레이아웃이 1/64 화면픽셀 단위라
+      // 딱 1/배율 은 63/64 로 잘려 경계에 따라 선이 사라지고, 1/64px(CSS) 단위로 올리면 1.016 픽셀이 돼 가끔 2줄이 된다(412@2.625 에서 확인)
+      (function () {
+        var f = function () {
+          document.documentElement.style.setProperty("--hair", (1 + 1 / 256) / (window.devicePixelRatio || 1) + "px");
+        };
+        f();
+        addEventListener("resize", f);
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- 검색엔진 소유 확인 — 옛 홈페이지(jsbeob.com)에 있던 값 그대로 옮김 (2026-11-21, 공식 도메인 이전) -->
     <meta name="google-site-verification" content="1FzIkLaitfM0mbq7PV4DwDliPs7LrBZK4bxty5xzLuM" />

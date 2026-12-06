@@ -1148,3 +1148,43 @@ a.old-badge:focus-visible {
   height: var(--tabline-bar);
   background: var(--tabline-on);
 }
+
+/* ── 사진 사이 머리카락 선(.hairline) — 화면 픽셀 1개, 휴대폰·PC 같게 (2026-12-06 오너 '모든 사진 격자에 똑같이') ──
+   쓰는 법: 사진 칸들의 부모에 class="hairline" 하나(gap 은 0 이 된다). 칸(직계 자식)은 ::before·::after 를 쓰면 안 되고, img 직접은 안 됨(감싸는 칸 필요).
+   선 색은 --hair-color(기본 = 상자 바탕 --color-surface, 어두운 화면은 따로 준다).
+   - 굵기 --hair ≈ 1/배율(화면 픽셀 1개) — Base.astro 머리의 인라인 스크립트가 :root 에 넣고 resize(PC 확대·축소) 때 다시 넣는다(JS 없으면 1px).
+   - 왜 gap 이 아닌가: gap 1px 은 CSS 1px 이라 휴대폰(배율 2.8)에서 3픽셀 띠, gap 을 1/배율로 줄이면 사진 끝 픽셀 맞춤이 틈을 덮어 선이 사라진다.
+     border 는 Chrome 이 1 CSS px 밑으로 안 내려간다. 그래서 칸은 틈 없이 붙이고, 각 칸의 위·왼쪽 바깥 1픽셀에 선을 겹쳐 그린다
+     (높이·폭 ≈1픽셀 상자는 늘 화면 픽셀 1개로 그려짐). 첫 줄·첫 칸의 선은 부모 밖이라 overflow 로 잘린다. */
+:root {
+  --hair: 1px;
+}
+.hairline {
+  gap: 0;
+  overflow: hidden;
+}
+.hairline > * {
+  position: relative;
+}
+.hairline > *::before,
+.hairline > *::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  background: var(--hair-color, var(--color-surface));
+  pointer-events: none;
+}
+/* 위 칸과의 경계 */
+.hairline > *::before {
+  left: 0;
+  right: 0;
+  top: calc(-1 * var(--hair));
+  height: var(--hair);
+}
+/* 왼쪽 칸과의 경계 */
+.hairline > *::after {
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--hair));
+  width: var(--hair);
+}

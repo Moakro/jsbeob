@@ -666,7 +666,7 @@
              표시 한도는 MAX_PHOTOS, 넘치면 마지막 칸에 +N -->
         {@const wide = shown === 1 ? 0 : [0, 4, 2][shown % 3]}
         <a
-          class={`photos n${shown}`}
+          class={`photos hairline n${shown}`}
           href={postHref(BOARD, p.id)}
           aria-label={photos.some((m) => m.video)
             ? `영상·사진 ${photos.length}개`
@@ -1236,12 +1236,13 @@
     font-size: 0.85rem;
   }
   /* 6칸 격자에 칸마다 폭(span)을 줘서 장수별 배치를 만든다 — 2장 줄(.wide) = 3+3, 3장 줄 = 2+2+2. 칸은 정사각형(지금까지와 같은 규칙) */
+  /* 칸 사이 = 화면 픽셀 1개 머리카락 선(공용 .hairline, global.css — 2026-12-06 오너), 선 색은 예전 틈 색(격자 바탕) 그대로 */
   .photos {
     display: grid;
     grid-template-columns: repeat(6, 1fr);
-    gap: 1px;
     margin-top: 12px;
     background: var(--color-surface-2);
+    --hair-color: var(--color-surface-2);
   }
   .photos.n1 {
     grid-template-columns: 1fr;

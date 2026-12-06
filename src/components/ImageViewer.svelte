@@ -3,7 +3,7 @@
   // 복원(2026-11-01): 배포본 클라이언트(_astro/ImageViewer.*.js) 기준.
   // 도생광장 사진 앨범(최근 사진 상자·앨범 목록·휴대폰 앨범 탭)도 이 뷰어로 원본 사진을 연다 — IMAGE_VIEW_EVENT (2026-12-06 오너).
   //  앨범 모드(album, 2026-12-06 오너 '세로 쌓기'): 같은 어두운 전체 화면에 그 피드 사진들을 원본으로 위에서부터 세로로 쌓는다.
-  //  사진 사이 1px(앨범 줄과 같은 값), 누른 사진이 화면 위쪽에 오게 스크롤된 채 열린다.
+  //  사진 사이는 화면 픽셀 1개 머리카락 선(공용 .hairline, global.css — 2026-12-06 오너), 누른 사진이 화면 위쪽에 오게 스크롤된 채 열린다.
   //  사진은 원본 크기와 상관없이 화면 폭에 맞추고 PC 는 가운데 한 줄(최대 720px). 닫기 X 는 위에 고정.
   //  피드 제목·날짜는 화면 하단에 고정한 반투명 바(2026-12-06 오너) — 높이는 고정하지 않고 긴 제목은 줄바꿈, 날짜는 제목 오른쪽.
   //  사진 위에 겹치고, 사진 열 끝에 바의 실제 높이만큼 어두운 자리(.iv-end)를 둬 스크롤 끝에서 마지막 사진 아래끝이 바 바로 위에 온다
@@ -121,19 +121,20 @@
       onwheel={() => (moved = true)}
       ontouchstart={() => (moved = true)}
     >
-      <div class="iv-col">
+      <div class="iv-col hairline">
         {#each data.images as im, i (i)}
-          <img
-            data-i={i}
-            src={im.url}
-            alt=""
-            width={im.width || undefined}
-            height={im.height || undefined}
-            onload={i < index ? align : undefined}
-          />
+          <span class="iv-ph" data-i={i}>
+            <img
+              src={im.url}
+              alt=""
+              width={im.width || undefined}
+              height={im.height || undefined}
+              onload={i < index ? align : undefined}
+            />
+          </span>
         {/each}
-        {#if barH}<div class="iv-end" style:height="{barH}px" aria-hidden="true"></div>{/if}
       </div>
+      {#if barH}<div class="iv-end" style:height="{barH}px" aria-hidden="true"></div>{/if}
     </div>
     {#if album.title || album.date}
       <p class="iv-head" bind:offsetHeight={barH}>
@@ -257,10 +258,13 @@
   .iv-col {
     display: flex;
     flex-direction: column;
-    gap: 1px;
     width: min(720px, 100%);
     margin: 0 auto;
     color: #f4ede2;
+    --hair-color: #0c0908;
+  }
+  .iv-ph {
+    display: block;
   }
   /* 제목·날짜 — 화면 하단 고정 반투명 바(PC 는 사진 열 폭) */
   .iv-head {
@@ -297,10 +301,10 @@
     max-width: 100%;
     height: auto;
   }
-  /* 하단 바 밑자리 — 바의 실제 높이(barH), 사진 사이 1px 를 지워 마지막 사진에 바로 붙인다 */
+  /* 하단 바 밑자리 — 바의 실제 높이(barH), 사진 열 바로 아래(열 밖이라 머리카락 선이 붙지 않음), 폭은 열과 같게 */
   .iv-end {
-    flex: none;
-    margin-top: -1px;
+    width: min(720px, 100%);
+    margin: 0 auto;
     background: #000;
   }
   /* 닫기 — 화면에 고정(사진 위에서도 보이게 어두운 원) */
