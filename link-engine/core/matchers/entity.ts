@@ -27,7 +27,7 @@ const HANGUL_RE = /[가-힣]/;
 const isHangul = (c: string | undefined) => !!c && HANGUL_RE.test(c);
 const INLINE_LINK_RE = /\[([^\[\]\n]+)\]\((\/(?!\/)[^\s()<>"]*)\)/g;
 const NOTE_RE = /\[\d{1,3}\]/g;
-const WIKI_RE = /\[\[[^\]]*\]\]/g;
+const WIKI_RE = /\[\[[^\[\]]*\]\]/g;
 const URL_RE = /https?:\/\/[^\s)]+/g;
 
 export interface EntityMention {

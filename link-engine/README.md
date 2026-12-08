@@ -33,7 +33,7 @@ scripts/build-stage1-fixtures.mjs  fixtures 다시 만들기(입력 경로는 �
 ## 시험
 
 ```bash
-pnpm test:link            # = node --experimental-strip-types --test "link-engine/**/*.test.ts"
+pnpm test:link            # = node --experimental-strip-types --test "link-engine/**/*.test.ts" + jsbeob 연결부 "jsbeob-api/link/*.test.ts"(확장자 없는 import 는 scripts/test-hooks 로 풂)
 LINK_SERVICE_TEST=0 pnpm test:link   # 서비스(wrangler dev) 시험 빼고 core 만
 npx tsc -p link-engine    # core·service 타입 검사
 ```

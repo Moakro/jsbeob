@@ -47,7 +47,9 @@ export function htmlBlocks(html, toTarget = null) {
   return out;
 }
 
-const stripWiki = (t) => (t ?? "").replace(/\[\[([^\]]+)\]\]/g, (_, inner) => (inner.includes("|") ? inner.split("|").pop() : inner).trim());
+// jsbeob-api/wiki.ts 와 같은 규칙(표시 안쪽에 '[' ']' 없음 — `[[[시천주]]]` = 원문 대괄호 안의 표시)
+const stripWiki = (t) => (t ?? "").replace(/\[\[([^\[\]]+)\]\]/g, (_, inner) => (inner.includes("|") ? inner.split("|").pop() : inner).trim());
+const verseText = (lines) => (lines ?? []).flatMap((l) => [l.t ?? "", l.h ?? ""]).map(stripWiki).filter((x) => x.trim()).join("\n");
 const splitParas = (t) => t.replace(/\r\n/g, "\n").split(/\n\s*\n/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.trim());
 
 /** jsbeob-api/link/fragments.ts sourceFragments 와 같은 규칙 */
@@ -60,7 +62,7 @@ export function sourceFragments(blocks) {
       if (b.text?.trim()) out.push({ block: b.id, field: "quote", text: b.text });
       if (b.source?.trim()) out.push({ block: b.id, field: "source", text: b.source });
     } else if (b.type === "verse") {
-      const t = (b.lines ?? []).map((l) => stripWiki(l.t ?? "")).filter((x) => x.trim()).join("\n");
+      const t = verseText(b.lines);
       if (t) out.push({ block: b.id, field: "text", text: t });
     }
   }

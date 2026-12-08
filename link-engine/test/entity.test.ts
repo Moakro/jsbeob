@@ -14,6 +14,7 @@ import {
   overrideAliases,
   seedEntities,
   SHARED_ENTITIES,
+  stripMarkup,
   type EntityAliasDef,
   type EntityDef,
   type SourceDoc,
@@ -94,7 +95,7 @@ test("재현율: 위키 표시 t 줄 1,220개에서 표시를 지우고 돌리�
     const marks: { s: number; e: number; target: string; alias: string }[] = [];
     let plain = "";
     let last = 0;
-    for (const m of line.t.matchAll(/\[\[([^\]]+)\]\]/g)) {
+    for (const m of line.t.matchAll(/\[\[([^\[\]]+)\]\]/g)) {
       plain += line.t.slice(last, m.index);
       const parts = m[1].split("|");
       const alias = parts[parts.length - 1].trim();
@@ -230,7 +231,15 @@ test("지도 장소·장소 이름: 운영 장소 15 · 지도 장소(지부·�
   assert.deepEqual(run("天廈殿을 지었다.").links.map((l) => l.tgtId), [placeKey("천하전")]);
 });
 
-test("위키 표시 `[[[시천주]]]` 꼴 표시 오류는 정리해 푼다(본문은 고치지 않음)", () => {
+test("세 겹 괄호 `[[[시천주]]]`(원문 대괄호 `[시천주]` 안의 위키 표시): 걷어 내면 원문 괄호가 남고, 대상 이름은 '시천주'", () => {
+  // 사이트 표시 걷어 내기 — 안쪽에 '[' ']' 가 없는 것만 표시(jsbeob-api/wiki.ts 와 같은 규칙)
+  assert.equal(stripMarkup("[[[시천주]]]를 읽게"), "[시천주]를 읽게");
+  assert.equal(stripMarkup("[[[천지대신문]](天地大神門)]을"), "[천지대신문(天地大神門)]을");
+  assert.equal(stripMarkup("[[강증산|상제]]께서 [[[시천주|侍天主]]]"), "상제께서 [侍天主]");
+  // 걷어 내지 않은 글자가 와도 표시 자리(`[[시천주]]`)만 건드리지 않고, 바깥 괄호 뒤 이름은 그대로 찾는다
+  const hits = (t: string) => findEntityMentions([{ block: "b", field: "text", text: t }], D).map((m) => m.surface);
+  assert.deepEqual(hits("[[[시천주]]]를 읽고 시천주를 외우니"), ["시천주"]);
+  // 예전 규칙으로 저장된 대상 이름('[시천주')도 풀린다(엔진 D1 에 남은 행 — 다음 보내기 때 '시천주' 로 바뀜)
   assert.equal(D.resolveWiki("[시천주", "[시천주"), "shared:term/시천주");
   assert.equal(D.resolveWiki("[천지대신문"), "shared:term/천지대신문");
 });
