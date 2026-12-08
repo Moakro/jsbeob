@@ -1,9 +1,10 @@
 // 오리알터 글 만들기 공용 — 피드 입력창(OrialterFeed)과 ＋ 버튼 시트(OrialterSheet)가 같이 쓴다 (2026-11-28)
 import { parseYouTube } from "./blocks";
+import { MAX_PHOTOS } from "../data/feed";
 
 export const ORIALTER_BOARD = "orialter";
-/** 글 하나에 붙이는 사진 수 (2026-12-06 오너: 6 → 9) */
-export const MAX_PHOTOS = 9;
+/** 글 하나에 붙이는 사진 수 — 값은 API 와 같이 쓰는 src/data/feed.ts 에 */
+export { MAX_PHOTOS };
 /** 사진 고르기 창 형식 — HEIC 는 브라우저가 열 수 있으면 WebP 로 바꿔 올리고, 못 열면 안내한다(decodeImage) */
 export const PHOTO_ACCEPT = "image/*,.heic,.heif";
 

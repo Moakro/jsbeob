@@ -36,6 +36,7 @@ export interface Env {
 import { LEVEL, LEVELS } from "../src/data/levels";
 import { GUEST_LEVEL, OFFICIAL_AUTHOR, POST_BLOCK_TYPES, PRIVATE_BOARDS_SQL, STAFF_PRIVATE_BOARDS, blockPermissionError, maskOfficialAuthor, maskPrivatePost, canSeePrivatePost, canSetPrivate, canCommentIn, canCreateIn, canDeleteIn, canEditIn, canReadBoard, canSeePostIn, getBoard, invalidateBoards, loadBoards, shapeBoard } from "./boards";
 import { LIBRARY_BOARD, handleLibrary, normLibraryPostFields } from "./library";
+import { feedPhotoError } from "./feed-photos";
 import { BlockError, allKeys, allPointIds, blocksForEditor, imageItems, normalizeBlocks, parseStoredBlocks, plainFromBlocks, resolveBlocks, s } from "./blocks";
 import { handleContent, mediaUrl, refIndexStmts, renderRowBlocks, siteHosts } from "./content";
 import { handleLinkAdmin } from "./link/admin";
@@ -2526,6 +2527,9 @@ async function listPostAuthors(req, env) {
 async function preparePostBlocks(env, raw, req, uid, existingBlocksJson = null, board = null, user = null) {
   const normalized = normalizeBlocks(raw, { allowMedia: false, allowKey: true });
   if (!normalized.length) throw new BlockError("본문이 비어 있습니다. 블록을 하나 이상 채워 주세요");
+  // 피드(오리알터) 사진 장수 — 새 글·수정 모두. 이미 넘게 저장된 글도 고칠 때는 한도 안으로 줄여야 한다
+  const photoErr = feedPhotoError(board, normalized);
+  if (photoErr) throw new BlockError(photoErr);
   const prev = parseStoredBlocks(existingBlocksJson) ?? [];
   if (board) {
     let prevNorm = [];
