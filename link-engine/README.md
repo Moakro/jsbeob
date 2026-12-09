@@ -58,7 +58,7 @@ curl -H "Authorization: Bearer <키>" http://localhost:8890/v1/whoami
 
 | 요청 | 권한 | 하는 일 |
 |---|---|---|
-| `PUT /v1/sources/{key}` | ingest | `{title, url, visibility, updated_at, fragments:[{block, field, text, editor?}]}` — 글자 해시가 같으면 무시, 다르면 대기열 |
+| `PUT /v1/sources/{key}` | ingest | `{title, url, visibility, updated_at, fragments:[{block, field, text, editor?, skip?}]}` — `skip` = 장소·인물·용어 자동 찾기에서 뺄 [시작, 끝) 자리(경전 풀이 줄) — 글자 해시가 같으면 무시, 다르면 대기열 |
 | `DELETE /v1/sources/{key}` | ingest | 출처와 그 연결 삭제 |
 | `PUT /v1/works/{work}/editions/{ed}/chapters/{ref}` | ingest (+ 공용 작품이면 shared) | 서재 장 `{title, url, seq, blocks:[{id, kind, label, sents:[[anchor, text]]}]}` → 위치 색인, 이 장을 가리키는 출처를 재검사 대기열에 |
 | `PUT /v1/entities` | ingest | 사용처 대상 전부 `{entities:[{kind, id, title, url, meta:{same_as?, self_keys?, context?}, aliases:[글자 \| {alias, mode, weight}]}]}` — 목록에 없는 이 사용처 대상은 지움(P6) |

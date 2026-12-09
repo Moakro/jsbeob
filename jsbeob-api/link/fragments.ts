@@ -38,9 +38,17 @@ export function sourceFragments(blocks) {
         out.push(f);
       }
     } else if (b.type === "verse") {
-      // 원문 줄과 풀이(h) 줄을 화면 순서대로(줄마다 원문 → 풀이) — 풀이 줄의 이름·위키 표시도 연결 후보로 읽는다
-      const t = verseParts(b.lines).map((p) => stripWiki(p.raw)).join("\n");
-      if (t) out.push({ block: b.id, field: "text", text: t });
+      // 원문 줄과 풀이(h) 줄을 화면 순서대로(줄마다 원문 → 풀이). 풀이 줄은 위키 표시만 쓴다(wikiEditorLinks) —
+      // 표시 없는 이름의 자동 찾기(자동·연결 대기)에서는 빼도록 그 자리를 skip 으로 보낸다(오너 결정 2026-12-09)
+      let t = "";
+      const skip: [number, number][] = [];
+      for (const p of verseParts(b.lines)) {
+        if (t) t += "\n";
+        const s = stripWiki(p.raw);
+        if (p.part === "h") skip.push([t.length, t.length + s.length]);
+        t += s;
+      }
+      if (t) out.push({ block: b.id, field: "text", text: t, ...(skip.length ? { skip } : {}) });
     }
   }
   return out;

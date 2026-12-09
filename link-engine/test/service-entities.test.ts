@@ -154,4 +154,31 @@ describe("장소·인물·용어(P6, 로컬 wrangler dev --test-scheduled)", { s
     const eng = svc.query(`SELECT COUNT(DISTINCT src_key) AS n FROM link_state WHERE tenant = 'jsbeob' AND engine_ver LIKE 'cite@1+entity@1#%'`);
     assert.equal(Number(eng[0].n), 4, "모든 출처가 새 사전 지문으로 처리됨");
   });
+
+  test("경전 풀이 줄(fragment.skip): 위키 표시는 연결, 풀이에만 나온 표시 없는 이름은 자동·대기 후보 아님 — 원문 줄은 그대로(오너 결정 2026-12-09)", async () => {
+    // 원문 '금산사에 가시니' / 풀이 '[[금산사]]에 가시어 화은당 선사님을 뵈니라' — 풀이 줄 자리만 skip
+    const t = "금산사에 가시니";
+    const h = "금산사에 가시어 화은당 선사님을 뵈니라";
+    const text = `${t}\n${h}`;
+    const skip = [[t.length + 1, text.length]];
+    await call("PUT", `/v1/sources/${enc("article:gl")}`, { title: "풀이 장", fragments: [{ block: "v", field: "text", text, skip: [[0, 999]] }] }, 400);
+    await call("PUT", `/v1/sources/${enc("article:gl")}`, { title: "풀이 장", fragments: [{ block: "v", field: "text", text, skip }] });
+    assert.deepEqual(JSON.parse(String(svc.query(`SELECT fragments FROM link_sources WHERE tenant = 'jsbeob' AND src_key = 'article:gl'`)[0].fragments))[0].skip, skip, "skip 저장");
+    const at = t.length + 1;
+    await call("POST", "/v1/links/editor", {
+      src_key: "article:gl",
+      links: [{ matcher: "wiki", block: "v", field: "text", surface: "금산사", occurrence: 2, start: at, end: at + 3, tgt_type: "entity", tgt_id: "wiki:금산사" }],
+    });
+    await drain();
+    const rows = svc.query(`SELECT surface, origin, status, start_at, tgt_id FROM links WHERE tenant = 'jsbeob' AND src_key = 'article:gl' ORDER BY start_at`);
+    assert.deepEqual(rows, [
+      // 풀이 줄 위키 표시 [[금산사]] → 편집진 연결(approved). 원문 줄 '금산사'는 지금 규칙대로 — 이 글에 이미 이어진 대상이라 자동 안 붙음
+      { surface: "금산사", origin: "editor", status: "approved", start_at: at, tgt_id: key("place", GEUMSAN) },
+      // 풀이 줄 '화은당 선사님'(표시 없음)은 후보 아님(대기 행도 없음)
+    ]);
+    // 견줌: skip 없이 같은 글자면 풀이의 '화은당 선사님'이 후보가 된다
+    await call("PUT", `/v1/sources/${enc("article:gl")}`, { title: "풀이 장", fragments: [{ block: "v", field: "text", text }] });
+    await drain();
+    assert.ok(n(`SELECT COUNT(*) AS n FROM links WHERE tenant = 'jsbeob' AND src_key = 'article:gl' AND origin = 'engine' AND surface LIKE '화은당%'`) > 0);
+  });
 });
