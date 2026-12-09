@@ -16,6 +16,7 @@
     "test:content": "node scripts/test-content.mjs",
     "library:sync": "node scripts/library-sync.mjs",
     "test:library-sync": "node scripts/test-library-sync.mjs",
+    "test:feed-photos": "node --experimental-strip-types --test \"jsbeob-api/test/*.test.ts\"",
     "test:link": "node --experimental-strip-types --test --test-concurrency=1 \"link-engine/**/*.test.ts\"",
     "test:link-site": "node scripts/test-link.mjs",
     "test:link-night": "node scripts/test-link-night.mjs",
