@@ -3,6 +3,7 @@
 // 엔진이 실패하면 연결 없이 그린다(지금 화면과 같음).
 
 import { sourceLinks } from "./client";
+import { WIKI_RE, stripWiki, verseParts, wikiShown } from "../wiki";
 
 /** 화면에 감쌀 수 있는 연결: 엔진·사람 승인 연결(편집진 연결은 블록이 스스로 그린다), 서랍으로 열 장 글이 있는 것 */
 const DRAWABLE_FIELDS = new Set(["text", "list", "note", "source"]);
@@ -135,39 +136,35 @@ export function restoreMarks(html, tags) {
 export const unmarked = (t) => t.replace(/[-]|/g, "");
 
 // ── 경전 절 블록(P6) ──
-const WIKI_RE = /\[\[([^\]]+)\]\]/g;
-const shownOf = (inner) => (inner.includes("|") ? inner.split("|").pop() : inner).trim();
-const stripWikiLine = (t) => (t ?? "").replace(WIKI_RE, (_, inner) => shownOf(inner));
 
 /**
- * 절 블록 줄들에 연결 자리를 표시한다(이스케이프 전). 엔진이 받은 글자(fragments.ts sourceFragments: 위키 표시를 걷어 낸 줄을 '\n' 으로 이음)에서
- * 연결 글자를 찾아 줄·줄 안 자리로 옮긴다. 위키 표시 자리에 걸린 연결(편집진 위키 연결 등)은 그 표시를 통째로 서랍 링크로 바꾸고
+ * 절 블록 줄들에 연결 자리를 표시한다(이스케이프 전). 엔진이 받은 글자(fragments.ts sourceFragments: wiki.ts verseParts 순서 —
+ * 줄마다 원문(t)·풀이(h) — 로 위키 표시를 걷어 낸 글자를 '\n' 으로 이음)에서 연결 글자를 찾아 줄(원문/풀이)·줄 안 자리로 옮긴다.
+ * 위키 표시 자리에 걸린 연결(편집진 위키 연결 등)은 그 표시를 통째로 서랍 링크로 바꾸고
  * (span.wikiref 대신, 설계 3.7), 표시 밖 글자는 그 자리만 감싼다. 위키 표시와 일부만 겹치면 감싸지 않는다.
- * 돌려준 줄마다 t 를 평소처럼(wikiText) 그린 뒤 restoreMarks(html, tags).
+ * 돌려준 줄마다 t·h 를 평소처럼(wikiText) 그린 뒤 restoreMarks(html, tags)·restoreMarks(html, htags).
  */
 export function markVerse(lines, links, ctx) {
-  const out = (lines ?? []).map((l) => ({ t: l.t ?? "", tags: [] }));
+  const out = (lines ?? []).map((l) => ({ t: l.t ?? "", tags: [], h: l.h ?? "", htags: [] }));
   if (!links?.length) return out;
   const info = [];
   let joined = "";
-  (lines ?? []).forEach((l, i) => {
-    const raw = l.t ?? "";
-    const strip = stripWikiLine(raw);
-    if (!strip.trim()) return;
+  for (const { i, part, raw } of verseParts(lines)) {
+    const strip = stripWiki(raw);
     if (joined) joined += "\n";
     const marks = [];
     let s = 0;
     let last = 0;
     for (const m of raw.matchAll(WIKI_RE)) {
       s += m.index - last;
-      const shown = shownOf(m[1]);
+      const shown = wikiShown(m[1]);
       marks.push({ s, e: s + shown.length, rs: m.index, re: m.index + m[0].length, shown });
       s += shown.length;
       last = m.index + m[0].length;
     }
-    info.push({ i, base: joined.length, len: strip.length, marks, raw });
+    info.push({ i, part, base: joined.length, len: strip.length, marks, raw });
     joined += strip;
-  });
+  }
   const edits = new Map();
   for (const l of links) {
     if (l.field !== "text" || !l.surface) continue;
@@ -195,20 +192,23 @@ export function markVerse(lines, links, ctx) {
       re = e + shift;
       inner = li.raw.slice(rs, re);
     }
-    const list = edits.get(li.i) ?? [];
+    const ek = `${li.i}:${li.part}`;
+    const list = edits.get(ek) ?? [];
     if (list.some((x) => rs < x.re && x.rs < re)) continue;
     list.push({ rs, re, inner, tag: openTag(l, r) });
-    edits.set(li.i, list);
+    edits.set(ek, list);
   }
-  for (const [i, list] of edits) {
+  for (const [ek, list] of edits) {
+    const [i, part] = ek.split(":");
     list.sort((a, b) => b.rs - a.rs);
-    let t = out[i].t;
+    let t = out[i][part];
     const tags = [];
     for (const x of list) {
       const k = tags.push(x.tag) - 1;
       t = t.slice(0, x.rs) + OPEN + String.fromCharCode(IDX + k) + x.inner + CLOSE + t.slice(x.re);
     }
-    out[i] = { t, tags };
+    out[i][part] = t;
+    out[i][part === "t" ? "tags" : "htags"] = tags;
   }
   return out;
 }

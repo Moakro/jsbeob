@@ -70,11 +70,11 @@ function modernizeOldHangul(s: string): string {
   return s.replace(/ᆞ/g, "ᅡ").replace(/ㆍ/g, "ㅏ").normalize("NFC");
 }
 
-/** 사이트 표시 걷어 내기: 위키 표시 [[대상|별칭]] → 별칭, 사이트 링크 [문구](/경로) → 문구, 주석 표시 [n] 제거 */
+/** 사이트 표시 걷어 내기: 위키 표시 [[대상|별칭]] → 별칭(안쪽에 '[' ']' 없음 — `[[[시천주]]]` → `[시천주]`), 사이트 링크 [문구](/경로) → 문구, 주석 표시 [n] 제거 */
 export function stripMarkup(s: string): string {
   return s
-    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
-    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\[\[([^\[\]|]+)\|([^\[\]]+)\]\]/g, "$2")
+    .replace(/\[\[([^\[\]]+)\]\]/g, "$1")
     .replace(/\[([^\]]+)\]\((\/[^)\s]*)\)/g, "$1")
     .replace(/\[\d{1,3}\]/g, "");
 }

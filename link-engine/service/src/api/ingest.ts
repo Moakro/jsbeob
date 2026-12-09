@@ -13,6 +13,7 @@ import type { UsageMeter } from "../usage.ts";
 
 const FIELDS = new Set(["text", "heading", "quote", "source"]);
 const MAX_FRAGMENTS = 2000;
+const MAX_SKIP = 5000;
 
 interface SourceBody {
   title?: string;
@@ -27,7 +28,7 @@ function cleanFragments(raw: unknown): Fragment[] {
   need(raw.length <= MAX_FRAGMENTS, `fragments 는 ${MAX_FRAGMENTS}개까지`);
   return raw.map((f, i) => {
     need(f && typeof f === "object", `fragments[${i}] 모양이 틀림`);
-    const { block, field, text, editor } = f as Record<string, unknown>;
+    const { block, field, text, editor, skip } = f as Record<string, unknown>;
     need(typeof block === "string", `fragments[${i}].block 은 문자열`);
     need(typeof field === "string" && FIELDS.has(field), `fragments[${i}].field 는 text|heading|quote|source`);
     need(typeof text === "string", `fragments[${i}].text 는 문자열`);
@@ -36,6 +37,14 @@ function cleanFragments(raw: unknown): Fragment[] {
       const e = editor as Record<string, unknown>;
       need(typeof e.kind === "string" && typeof e.id === "string", `fragments[${i}].editor 는 {kind, id, anchor?}`);
       out.editor = { kind: e.kind, id: e.id, anchor: typeof e.anchor === "string" ? e.anchor : null };
+    }
+    if (skip != null) {
+      // 자동 찾기에서 뺄 자리(경전 풀이 줄 등) — [시작, 끝) 정수 쌍, 글자 안
+      need(Array.isArray(skip) && skip.length <= MAX_SKIP, `fragments[${i}].skip 은 [시작, 끝] 배열(${MAX_SKIP}개까지)`);
+      const ok = (r: unknown): r is [number, number] =>
+        Array.isArray(r) && r.length === 2 && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[0] < r[1] && r[1] <= text.length;
+      need(skip.every(ok), `fragments[${i}].skip 은 0 ≤ 시작 < 끝 ≤ 글자 길이`);
+      if (skip.length) out.skip = skip.map(([s, e]) => [s, e]);
     }
     return out;
   });

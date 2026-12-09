@@ -5,6 +5,7 @@ import { BOARD_LABEL, PRIVATE_BOARDS_SQL } from "./boards";
 import { periodText } from "../src/data/date-text";
 import { iconPath } from "../src/lib/map-categories";
 import { blockedRanges, markLinks, markVerse, restoreMarks, unmarked } from "./link/render";
+import { WIKI_RE, stripWiki, wikiShown } from "./wiki";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -520,12 +521,9 @@ function esc(t) {
 }
 /** 경전 문장의 [[대상]] / [[대상|별칭]] 표시 — 지금은 별칭 글자로만(관련링크 단계에서 승격) */
 function wikiText(t) {
-  return esc(t).replace(/\[\[([^\]]+)\]\]/g, (_, inner) => {
-    const alias = inner.includes("|") ? inner.split("|").pop() : inner;
-    return `<span class="wikiref">${alias.trim()}</span>`;
-  });
+  return esc(t).replace(WIKI_RE, (_, inner) => `<span class="wikiref">${wikiShown(inner)}</span>`);
 }
-export const stripWiki = (t) => (t ?? "").replace(/\[\[([^\]]+)\]\]/g, (_, inner) => (inner.includes("|") ? inner.split("|").pop() : inner).trim());
+export { stripWiki };
 function paras(t) {
   return t.replace(/\r\n/g, "\n").split(/\n\s*\n/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.trim()).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
 }
@@ -614,7 +612,8 @@ export function renderBlocks(blocks, ctx) {
         const idA = l.a ? ` id="${esc(l.a)}"` : "";
         const mk = marked?.[i];
         const tHtml = mk?.tags.length ? restoreMarks(wikiText(mk.t), mk.tags) : wikiText(l.t ?? "");
-        if (l.h) return `<div class="vs has-h"${idA}><p class="vs-o">${tHtml}</p><p class="vs-h">${wikiText(l.h)}</p></div>`;
+        const hHtml = mk?.htags.length ? restoreMarks(wikiText(mk.h), mk.htags) : wikiText(l.h ?? "");
+        if (l.h) return `<div class="vs has-h"${idA}><p class="vs-o">${tHtml}</p><p class="vs-h">${hHtml}</p></div>`;
         return `<p class="vs"${idA}>${tHtml}</p>`;
       }).join("");
       return `<section class="blk blk-verse"${idAttr}>${label}${ps}</section>`;

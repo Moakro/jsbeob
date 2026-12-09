@@ -9,6 +9,8 @@ export interface Fragment {
   text: string;
   /** 편집진이 블록에 건 연결(인용 상자 source_ref 등) — 엔진은 검증만 한다(3.7) */
   editor?: EditorRef | null;
+  /** 장소·인물·용어 자동 찾기에서 뺄 글자 자리 [시작, 끝) — 경전 풀이(h) 줄(오너 결정 2026-12-09: 풀이는 위키 표시만 쓴다). 편집진 연결은 그대로 */
+  skip?: [number, number][] | null;
 }
 
 export interface EditorRef {

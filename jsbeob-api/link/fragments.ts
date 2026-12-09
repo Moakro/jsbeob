@@ -1,7 +1,8 @@
 // 자료 연결 엔진(가칭) 연결부 — jsbeob 글 블록 → 엔진에 보낼 모양(설계 2.7, 3.7).
 // 엔진은 jsbeob DB 를 읽지 않으므로(2.4) 글자 조각·서재 장 본문·편집진 연결을 이 모양으로 만들어 보낸다.
 
-import { refsOf, stripWiki } from "../blocks";
+import { refsOf } from "../blocks";
+import { WIKI_RE, stripWiki, verseParts, wikiShown, wikiTarget } from "../wiki";
 
 /** 서재 책(도서 글 제목) → 엔진 작품·판본(설계 2.3). 여기 없는 책은 엔진에 보내지 않는다.
  *  공용 작품은 엔진 키에 shared 권한이 있어야 들어간다(2.6). 증산법종교 60년사는 jsbeob 전용 작품(열린 질문 O6) */
@@ -37,8 +38,17 @@ export function sourceFragments(blocks) {
         out.push(f);
       }
     } else if (b.type === "verse") {
-      const t = (b.lines ?? []).map((l) => stripWiki(l.t ?? "")).filter((x) => x.trim()).join("\n");
-      if (t) out.push({ block: b.id, field: "text", text: t });
+      // 원문 줄과 풀이(h) 줄을 화면 순서대로(줄마다 원문 → 풀이). 풀이 줄은 위키 표시만 쓴다(wikiEditorLinks) —
+      // 표시 없는 이름의 자동 찾기(자동·연결 대기)에서는 빼도록 그 자리를 skip 으로 보낸다(오너 결정 2026-12-09)
+      let t = "";
+      const skip: [number, number][] = [];
+      for (const p of verseParts(b.lines)) {
+        if (t) t += "\n";
+        const s = stripWiki(p.raw);
+        if (p.part === "h") skip.push([t.length, t.length + s.length]);
+        t += s;
+      }
+      if (t) out.push({ block: b.id, field: "text", text: t, ...(skip.length ? { skip } : {}) });
     }
   }
   return out;
@@ -97,8 +107,9 @@ export function blockEditorLinks(blocks) {
  * 경전 본문 위키 표시 `[[대상]]`·`[[대상|화면 이름]]` → 편집진 연결(matcher 'wiki', 설계 3.7, P6).
  * 표시마다 하나씩, 대상은 이름 그대로('wiki:<대상>') 보내고 엔진이 사전으로 푼다 — 화면 있는 대상(장소·인물 소개 글)이면 approved,
  * 없으면 unresolved(화면에 안 나옴). 위키 대상 이름은 공용 분류(220종)의 이름이라 엔진이 같은 종류 대상으로만 잇는다(인물 화은당 ≠ 건물 화은당).
- * surface = 화면 글자, start·end·occurrence = 그 절 블록 글자(sourceFragments 와 같은 글자 — 표시를 걷어 낸 줄을 '\n' 으로 이음)에서의 자리.
- * `[[[시천주]]]` 꼴 표시 오류는 '[' 를 떼고 읽는다(본문은 고치지 않음).
+ * 원문 줄과 풀이(h) 줄의 표시를 모두 읽는다(편집진 위키 표시는 첫 언급만이 아니라 모두 잇는다 — 설계 4.7).
+ * surface = 화면 글자, start·end·occurrence = 그 절 블록 글자(sourceFragments 와 같은 글자 — verseParts 순서로 표시를 걷어 낸 줄을 '\n' 으로 이음)에서의 자리.
+ * `[[[시천주]]]` 는 원문 대괄호 안의 표시 `[[시천주]]` 로 읽는다(wiki.ts).
  */
 export function wikiEditorLinks(blocks) {
   const out = [];
@@ -106,20 +117,15 @@ export function wikiEditorLinks(blocks) {
     if (b.type !== "verse") continue;
     let joined = "";
     const marks = [];
-    for (const l of b.lines ?? []) {
-      const raw = l.t ?? "";
-      if (!stripWiki(raw).trim()) continue;
+    for (const { raw } of verseParts(b.lines)) {
       if (joined) joined += "\n";
       let last = 0;
-      for (const m of raw.matchAll(/\[\[([^\]]+)\]\]/g)) {
+      for (const m of raw.matchAll(WIKI_RE)) {
         joined += raw.slice(last, m.index);
-        const parts = m[1].split("|");
-        const shown = parts[parts.length - 1].trim();
-        const lead = /^\[*/.exec(shown)[0].length;
-        const surface = shown.slice(lead).replace(/\]+$/, "").trim();
-        const target = parts[0].trim().replace(/^\[+|\]+$/g, "").trim();
-        if (surface && target) marks.push({ surface, target, start: joined.length + lead });
-        joined += shown;
+        const surface = wikiShown(m[1]);
+        const target = wikiTarget(m[1]);
+        if (surface && target) marks.push({ surface, target, start: joined.length });
+        joined += surface;
         last = m.index + m[0].length;
       }
       joined += raw.slice(last);
@@ -144,4 +150,4 @@ export function wikiEditorLinks(blocks) {
 }
 
 /** 블록 글자에 위키 표시가 있나(이름 표를 읽을지 정할 때) */
-export const hasWiki = (blocks) => blocks.some((b) => b.type === "verse" && (b.lines ?? []).some((l) => (l.t ?? "").includes("[[")));
+export const hasWiki = (blocks) => blocks.some((b) => b.type === "verse" && (b.lines ?? []).some((l) => (l.t ?? "").includes("[[") || (l.h ?? "").includes("[[")));

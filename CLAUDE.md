@@ -38,7 +38,7 @@ pnpm test:intake  # 올림함 API 시험 — pnpm dev 를 띄운 상태에서. �
 pnpm test:guest-help  # 비회원 문의·문의 게시판 권한(운영진 80)·help_new 시험 — pnpm dev(또는 dev:api)를 띄운 상태에서.
                   # .dev.vars 의 TURNSTILE_SECRET_KEY 가 Cloudflare 테스트 키여야 돈다(아니면 멈춤). 시험 글·오늘 횟수 기록은 끝에 되돌린다
 pnpm test:content  # 소식·공지·일정(권한, 일정 블록→events, 공개/대기/비공개 노출, 대기 배지)·서재(도서 순서, draft, 장)·지도(map-points·태그·카드)·페이지 캐시 버전 규칙 — pnpm dev(또는 dev:api)를 띄운 상태에서. 시험 데이터는 끝에 지운다
-pnpm test:link     # 자료 연결 엔진(link-engine/) 시험 — 띄워 둔 서버 필요 없음. core(1단계 89건 회귀·파서·판정·import 경계) +
+pnpm test:link     # 자료 연결 엔진(link-engine/) 시험 + jsbeob 연결부 단위 시험(jsbeob-api/link/*.test.ts — 경전 풀이 줄·위키 표시) — 띄워 둔 서버 필요 없음. core(1단계 89건 회귀·파서·판정·import 경계) +
                    # 엔진 서비스(P2): 시험이 직접 로컬 wrangler dev 를 빈 포트·임시 D1(link-engine/service/.wrangler/test-state)로 띄워
                    # 사용처 분리·키 권한·사용량·dry-run=P1 을 보고 끝나면 내린다. 서비스 쪽만 빼려면 LINK_SERVICE_TEST=0
 pnpm link:setup:local   # 로컬 엔진 D1 준비(스키마·시드 + 로컬 jsbeob 키). pnpm dev 가 엔진 Worker 도 띄운다(포트 = API+2000, LINK_ENGINE=0 이면 안 띄움)

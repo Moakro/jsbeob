@@ -4,7 +4,7 @@
 //   - 한글로 시작하는 별칭: 앞 글자가 한글이면 낱말 일부 → 버림.
 //   - 한글로 끝나는 별칭: 뒤가 한글이면 조사(이·가·은·는·을·를·의·에·께·와·과·도·만·로·으로·님 …)로 시작할 때만.
 //   - 한자 별칭은 한문(띄어쓰기 없음) 안에서도 찾는다(開天地大神門).
-//   - 겹치면 왼쪽·긴 것 먼저. 사이트 링크 `[문구](/경로)`·주석 `[n]`·편집진 표시 자리는 건드리지 않는다.
+//   - 겹치면 왼쪽·긴 것 먼저. 사이트 링크 `[문구](/경로)`·주석 `[n]`·편집진 표시 자리·사용처가 뺀 자리(fragment.skip — 경전 풀이 줄)는 건드리지 않는다.
 // 판정(확실함 = 자동):
 //   - 별칭이 대상 하나로만 풀리고(합친 뒤), 그 대상에 사용처 화면이 있고, 2글자 넘고, 별칭 mode 가 auto 이고,
 //     대상의 지역 조건(context)이 있으면 같은 글에 그 낱말이 있을 때.
@@ -27,7 +27,7 @@ const HANGUL_RE = /[가-힣]/;
 const isHangul = (c: string | undefined) => !!c && HANGUL_RE.test(c);
 const INLINE_LINK_RE = /\[([^\[\]\n]+)\]\((\/(?!\/)[^\s()<>"]*)\)/g;
 const NOTE_RE = /\[\d{1,3}\]/g;
-const WIKI_RE = /\[\[[^\]]*\]\]/g;
+const WIKI_RE = /\[\[[^\[\]]*\]\]/g;
 const URL_RE = /https?:\/\/[^\s)]+/g;
 
 export interface EntityMention {
@@ -66,7 +66,8 @@ export function findEntityMentions(fragments: Fragment[], dict: EntityDict, edit
   fragments.forEach((f, fi) => {
     if (f.field !== "text" || !f.text) return;
     const text = f.text;
-    const blocked = [...blockedRanges(text), ...(editorSpans.get(f.block) ?? [])];
+    // 사용처가 뺀 자리(경전 풀이 줄 — 위키 표시만 쓰고 자동 찾기는 안 함, 오너 결정 2026-12-09)
+    const blocked = [...blockedRanges(text), ...(editorSpans.get(f.block) ?? []), ...(f.skip ?? [])];
     const cands: { s: number; e: number; alias: string }[] = [];
     for (const h of aho.scan(text)) {
       const alias = aho.words[h.word];

@@ -47,7 +47,22 @@ export function htmlBlocks(html, toTarget = null) {
   return out;
 }
 
-const stripWiki = (t) => (t ?? "").replace(/\[\[([^\]]+)\]\]/g, (_, inner) => (inner.includes("|") ? inner.split("|").pop() : inner).trim());
+// jsbeob-api/wiki.ts 와 같은 규칙(표시 안쪽에 '[' ']' 없음 — `[[[시천주]]]` = 원문 대괄호 안의 표시)
+const stripWiki = (t) => (t ?? "").replace(/\[\[([^\[\]]+)\]\]/g, (_, inner) => (inner.includes("|") ? inner.split("|").pop() : inner).trim());
+/** 절 글자(줄마다 원문 → 풀이)와 풀이 자리(skip — 자동 찾기에서 뺌) */
+function verseFragment(lines) {
+  let text = "";
+  const skip = [];
+  for (const l of lines ?? [])
+    for (const part of ["t", "h"]) {
+      const s = stripWiki(l[part] ?? "");
+      if (!s.trim()) continue;
+      if (text) text += "\n";
+      if (part === "h") skip.push([text.length, text.length + s.length]);
+      text += s;
+    }
+  return { text, skip };
+}
 const splitParas = (t) => t.replace(/\r\n/g, "\n").split(/\n\s*\n/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.trim());
 
 /** jsbeob-api/link/fragments.ts sourceFragments 와 같은 규칙 */
@@ -60,8 +75,8 @@ export function sourceFragments(blocks) {
       if (b.text?.trim()) out.push({ block: b.id, field: "quote", text: b.text });
       if (b.source?.trim()) out.push({ block: b.id, field: "source", text: b.source });
     } else if (b.type === "verse") {
-      const t = (b.lines ?? []).map((l) => stripWiki(l.t ?? "")).filter((x) => x.trim()).join("\n");
-      if (t) out.push({ block: b.id, field: "text", text: t });
+      const { text: t, skip } = verseFragment(b.lines);
+      if (t) out.push({ block: b.id, field: "text", text: t, ...(skip.length ? { skip } : {}) });
     }
   }
   return out;
